@@ -316,6 +316,7 @@ CMAKE_OPTIONS += \
 	-DFEATURE_slog2=OFF \
 	-DFEATURE_ssl=$(if $(CONFIG_BUILD_qt6base-network_SSL),ON,OFF) \
 	-DINPUT_openssl=$(if $(CONFIG_BUILD_qt6base-network_SSL),linked,no) \
+	-DFEATURE_openssl_hash=OFF \
 	-DFEATURE_sctp=OFF \
 	-DFEATURE_libproxy=OFF \
 	-DFEATURE_gssapi=OFF \
