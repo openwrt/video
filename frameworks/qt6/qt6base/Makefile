@@ -79,8 +79,10 @@ PKG_BUILD_DEPENDS:=qt6base/host BUILD_qt6base-gui_UDEV:libudev-zero BUILD_qt6bas
 # as well, although only Qt GUI uses it
 QT6BASE_UDEV:=$(and $(CONFIG_PACKAGE_qt6base-gui),$(CONFIG_BUILD_qt6base-gui_UDEV))
 
-# KMS-based EGLFS integrations require both OpenGL ES and DRM
-QT6BASE_EGLFS_KMS:=$(and $(CONFIG_BUILD_qt6base-gui_OPENGL_OPENGLES2),$(CONFIG_BUILD_qt6base-gui_DRM))
+# eglfs is only built together with its KMS integrations, which require both
+# OpenGL ES and DRM. Without them it needs an EGL implementation with a
+# native display of its own, which Mesa does not provide.
+QT6BASE_EGLFS:=$(and $(CONFIG_BUILD_qt6base-gui_OPENGL_OPENGLES2),$(CONFIG_BUILD_qt6base-gui_DRM))
 
 QT6BASE_QPA_DEFAULT_PLATFORM:=$(strip \
   $(if $(CONFIG_BUILD_qt6base-gui_QPA_DEFAULT_EGLFS),eglfs) \
@@ -237,7 +239,7 @@ endef
 define Package/qt6base-plugin-platforms-eglfs
   $(call Package/qt6base/Default)
   TITLE+=platform eglfs (plugin)
-  DEPENDS+=+qt6base-gui +qt6base-opengl +BUILD_qt6base-gui_UDEV:libudev +BUILD_qt6base-gui_DRM:libdrm
+  DEPENDS+=+qt6base-gui +qt6base-opengl +BUILD_qt6base-gui_UDEV:libudev +libdrm @BUILD_qt6base-gui_DRM
 endef
 
 define Build/Prepare
@@ -343,11 +345,11 @@ CMAKE_OPTIONS += \
 	-DQT_QPA_PLATFORMS=$(QT6BASE_QPA_DEFAULT_PLATFORM) \
 	-DQT_QPA_DEFAULT_PLATFORM=$(QT6BASE_QPA_DEFAULT_PLATFORM) \
 	-DFEATURE_directfb=OFF \
-	-DFEATURE_eglfs=$(if $(CONFIG_BUILD_qt6base-gui_OPENGL_OPENGLES2),ON,OFF) \
-	-DFEATURE_eglfs_gbm=$(if $(QT6BASE_EGLFS_KMS),ON,OFF) \
-	-DFEATURE_eglfs_egldevice=$(if $(QT6BASE_EGLFS_KMS),ON,OFF) \
+	-DFEATURE_eglfs=$(if $(QT6BASE_EGLFS),ON,OFF) \
+	-DFEATURE_eglfs_gbm=$(if $(QT6BASE_EGLFS),ON,OFF) \
+	-DFEATURE_eglfs_egldevice=$(if $(QT6BASE_EGLFS),ON,OFF) \
 	-DFEATURE_eglfs_vsp2=OFF \
-	-DFEATURE_gbm=$(if $(QT6BASE_EGLFS_KMS),ON,OFF) \
+	-DFEATURE_gbm=$(if $(QT6BASE_EGLFS),ON,OFF) \
 	-DFEATURE_kms=$(if $(CONFIG_BUILD_qt6base-gui_DRM),ON,OFF) \
 	-DFEATURE_drm_atomic=$(if $(CONFIG_BUILD_qt6base-gui_DRM),ON,OFF) \
 	-DFEATURE_linuxfb=$(if $(CONFIG_PACKAGE_qt6base-plugin-platforms-linuxfb),ON,OFF) \
@@ -571,10 +573,10 @@ endef
 define Package/qt6base-plugin-platforms-eglfs/install
 	$(call Build/Install/Libs,$(1),libQt6EglFSDeviceIntegration)
 	$(call Build/Install/Plugins,$(1),platforms,libqeglfs)
-	$(if $(QT6BASE_EGLFS_KMS),$(call Build/Install/Libs,$(1),libQt6EglFsKmsSupport))
-	$(if $(QT6BASE_EGLFS_KMS),$(call Build/Install/Libs,$(1),libQt6EglFsKmsGbmSupport))
-	$(if $(QT6BASE_EGLFS_KMS),$(call Build/Install/Plugins,$(1),egldeviceintegrations,libqeglfs-kms-egldevice-integration))
-	$(if $(QT6BASE_EGLFS_KMS),$(call Build/Install/Plugins,$(1),egldeviceintegrations,libqeglfs-kms-integration))
+	$(call Build/Install/Libs,$(1),libQt6EglFsKmsSupport)
+	$(call Build/Install/Libs,$(1),libQt6EglFsKmsGbmSupport)
+	$(call Build/Install/Plugins,$(1),egldeviceintegrations,libqeglfs-kms-egldevice-integration)
+	$(call Build/Install/Plugins,$(1),egldeviceintegrations,libqeglfs-kms-integration)
 endef
 
 define Package/qt6base-plugin-input-evdevkeyboard/install
