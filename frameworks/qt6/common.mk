@@ -89,6 +89,22 @@ HOST_BUILD_PARALLEL?=1
 PKG_BUILD_FLAGS?=no-mips16
 
 PKG_INSTALL?=1
+
+# Qt keeps the value of every feature in the CMake cache, in the same variable
+# whether it was detected or set explicitly, and takes it as given in later
+# configure runs. If features differ between two runs in the same build
+# directory, Qt
+# - by default resets the features depending on the changed ones to their
+#   detected values, also those set explicitly ("Auto-resetting
+#   'FEATURE_libinput' from 'OFF' to 'ON'"),
+# - with QT_NO_FEATURE_AUTO_RESET keeps the values detected for the previous
+#   configuration instead: enabling OpenGL ES 2 after a build without OpenGL
+#   fails with "The OpenGL functionality tests failed!", as opengles2 is
+#   still OFF.
+# Neither results in the configuration of a new build directory. If one of the
+# options in PKG_CONFIG_DEPENDS changes, start from the unpacked sources
+# instead.
+PKG_PREPARED_DEPENDS?=$(PKG_CONFIG_DEPENDS)
 endif
 
 # Do not use sstrip for Qt6. When sstrip is used, Qt6 plugin loading
