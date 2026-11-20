@@ -71,8 +71,13 @@ HOST_BUILD_DEPENDS:=pcre2/host libdouble-conversion/host
 # Forced features fail configure if their library is not staged:
 # FEATURE_libudev is forced on whenever UDEV is enabled, FEATURE_kms whenever
 # DRM is enabled. Neither is guaranteed through the DEPENDS of the selected
-# subpackages.
+# subpackages. Both options can be enabled without qt6base-gui, see
+# Config_qt6base-gui.in; the libraries are build dependencies then as well.
 PKG_BUILD_DEPENDS:=qt6base/host BUILD_qt6base-gui_UDEV:libudev-zero BUILD_qt6base-gui_DRM:libdrm
+
+# libudev is a feature of qtbase as a whole: it is evaluated without Qt GUI
+# as well, although only Qt GUI uses it
+QT6BASE_UDEV:=$(and $(CONFIG_PACKAGE_qt6base-gui),$(CONFIG_BUILD_qt6base-gui_UDEV))
 
 # KMS-based EGLFS integrations require both OpenGL ES and DRM
 QT6BASE_EGLFS_KMS:=$(and $(CONFIG_BUILD_qt6base-gui_OPENGL_OPENGLES2),$(CONFIG_BUILD_qt6base-gui_DRM))
@@ -351,7 +356,7 @@ CMAKE_OPTIONS += \
 	-DFEATURE_waylandscanner=OFF \
 	-DFEATURE_qtwaylandscanner=OFF \
 	-DFEATURE_xcb=OFF \
-	-DFEATURE_libudev=$(if $(CONFIG_BUILD_qt6base-gui_UDEV),ON,OFF) \
+	-DFEATURE_libudev=$(if $(QT6BASE_UDEV),ON,OFF) \
 	-DFEATURE_evdev=ON \
 	-DFEATURE_tuiotouch=OFF \
 	-DFEATURE_libinput=OFF \
