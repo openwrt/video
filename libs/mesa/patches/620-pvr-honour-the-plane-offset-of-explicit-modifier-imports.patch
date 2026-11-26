@@ -1,0 +1,138 @@
+From 21359692c95008dda4c39468b4c0c5b3d25058b3 Mon Sep 17 00:00:00 2001
+From: Daniel Golle <daniel@makrotopia.org>
+Date: Sat, 12 Dec 2026 20:49:23 +0000
+Subject: [PATCH] pvr: honour the plane offset of explicit modifier imports
+
+An image created with VkImageDrmFormatModifierExplicitCreateInfoEXT and
+a non-zero plane offset was created with offset 0: pvr_pick_modifier()
+rejected the offset, pvr_image_init() only asserted on the error, and
+vkCreateImage() returned success. zink imports each plane of a
+two-plane NV12 dma-buf as its own image at that plane's offset, so the
+chroma image read the luma plane.
+
+Keep the offset in the image and add it to the memory offset at bind
+time, so the device address of the image points at the plane, and
+report it in the subresource layout. The valid usage check on
+memoryOffset moves to the vkBind*Memory2() entry points, as the
+combined offset need not be page aligned.
+
+Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+---
+ src/imagination/vulkan/pvr_device.c | 19 ++++++++-----------
+ src/imagination/vulkan/pvr_image.c  | 22 ++++++++++++++++------
+ src/imagination/vulkan/pvr_image.h  |  1 +
+ 3 files changed, 25 insertions(+), 17 deletions(-)
+
+--- a/src/imagination/vulkan/pvr_device.c
++++ b/src/imagination/vulkan/pvr_device.c
+@@ -524,17 +524,6 @@ VkResult pvr_bind_memory(struct pvr_devi
+    pvr_dev_addr_t dev_addr;
+    VkResult result;
+ 
+-   /* Valid usage:
+-    *
+-    *   "memoryOffset must be an integer multiple of the alignment member of
+-    *    the VkMemoryRequirements structure returned from a call to
+-    *    vkGetBufferMemoryRequirements with buffer"
+-    *
+-    *   "memoryOffset must be an integer multiple of the alignment member of
+-    *    the VkMemoryRequirements structure returned from a call to
+-    *    vkGetImageMemoryRequirements with image"
+-    */
+-   assert(offset % alignment == 0);
+    assert(offset < mem->bo->size);
+ 
+    result = device->ws->ops->heap_alloc(device->heaps.general_heap,
+@@ -577,6 +566,14 @@ VkResult pvr_BindBufferMemory2(VkDevice
+       VK_FROM_HANDLE(pvr_device_memory, mem, pBindInfos[i].memory);
+       VK_FROM_HANDLE(pvr_buffer, buffer, pBindInfos[i].buffer);
+ 
++      /* Valid usage:
++       *
++       *   "memoryOffset must be an integer multiple of the alignment member
++       *    of the VkMemoryRequirements structure returned from a call to
++       *    vkGetBufferMemoryRequirements with buffer"
++       */
++      assert(pBindInfos[i].memoryOffset % buffer->alignment == 0);
++
+       VkResult result = pvr_bind_memory(device,
+                                         mem,
+                                         pBindInfos[i].memoryOffset,
+--- a/src/imagination/vulkan/pvr_image.c
++++ b/src/imagination/vulkan/pvr_image.c
+@@ -216,7 +216,8 @@ static unsigned get_pbe_stride_align(con
+ 
+ static VkResult pvr_pick_modifier(const VkImageCreateInfo *pCreateInfo,
+                                   unsigned pbe_stride_align,
+-                                  uint64_t *modifier)
++                                  uint64_t *modifier,
++                                  VkDeviceSize *memory_offset)
+ {
+    const VkImageDrmFormatModifierListCreateInfoEXT *mod_list =
+          vk_find_struct_const(pCreateInfo->pNext,
+@@ -229,6 +230,7 @@ static VkResult pvr_pick_modifier(const
+ 
+    /* Only support LINEAR now */
+    *modifier = DRM_FORMAT_MOD_INVALID;
++   *memory_offset = 0;
+ 
+    if (mod_list)
+       for (unsigned i = 0; i < mod_list->drmFormatModifierCount; i++)
+@@ -240,9 +242,7 @@ static VkResult pvr_pick_modifier(const
+       assert(explicit_mod->drmFormatModifier == DRM_FORMAT_MOD_LINEAR &&
+              explicit_mod->drmFormatModifierPlaneCount == 1);
+       *modifier = explicit_mod->drmFormatModifier;
+-
+-      if (explicit_mod->pPlaneLayouts[0].offset != 0)
+-         return VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT;
++      *memory_offset = explicit_mod->pPlaneLayouts[0].offset;
+ 
+       if (explicit_mod->pPlaneLayouts[0].rowPitch %
+           (bpp * pbe_stride_align) != 0) {
+@@ -310,7 +310,8 @@ void pvr_image_init(struct pvr_device *d
+    if (pCreateInfo->tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT) {
+       VkResult res = pvr_pick_modifier(pCreateInfo,
+                                        pbe_stride_align,
+-                                       &image->vk.drm_format_mod);
++                                       &image->vk.drm_format_mod,
++                                       &image->memory_offset);
+       if (res != VK_SUCCESS)
+          assert(res == VK_SUCCESS);
+ 
+@@ -370,9 +371,17 @@ VkResult pvr_BindImageMemory2(VkDevice _
+    for (i = 0; i < bindInfoCount; i++) {
+       VK_FROM_HANDLE(pvr_device_memory, mem, pBindInfos[i].memory);
+       VK_FROM_HANDLE(pvr_image, image, pBindInfos[i].image);
+-      VkDeviceSize offset = pBindInfos[i].memoryOffset;
++      VkDeviceSize offset = pBindInfos[i].memoryOffset + image->memory_offset;
+       VkResult result;
+ 
++      /* Valid usage:
++       *
++       *   "memoryOffset must be an integer multiple of the alignment member
++       *    of the VkMemoryRequirements structure returned from a call to
++       *    vkGetImageMemoryRequirements with image"
++       */
++      assert(pBindInfos[i].memoryOffset % image->alignment == 0);
++
+ #if defined(PVR_USE_WSI_PLATFORM)
+       const VkBindImageMemorySwapchainInfoKHR *swapchain_info =
+          vk_find_struct_const(pBindInfos[i].pNext,
+@@ -438,6 +447,7 @@ void pvr_GetImageSubresourceLayout2(VkDe
+    pvr_get_image_subresource_layout(image,
+                                     &pSubresource->imageSubresource,
+                                     &pLayout->subresourceLayout);
++   pLayout->subresourceLayout.offset += image->memory_offset;
+ }
+ 
+ void pvr_GetDeviceImageSubresourceLayout(
+--- a/src/imagination/vulkan/pvr_image.h
++++ b/src/imagination/vulkan/pvr_image.h
+@@ -63,6 +63,7 @@ struct pvr_image {
+ 
+    VkDeviceSize alignment;
+    VkDeviceSize total_size;
++   VkDeviceSize memory_offset;
+ 
+    uint8_t plane_count;
+    struct pvr_image_plane planes[PVR_MAX_PLANE_COUNT];
