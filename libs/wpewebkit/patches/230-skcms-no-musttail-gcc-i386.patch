@@ -1,0 +1,31 @@
+From 5353b8420ead571cf6b1a37fac769bff2ad22688 Mon Sep 17 00:00:00 2001
+From: Daniel Golle <daniel@makrotopia.org>
+Date: Sun, 29 Nov 2026 14:00:49 +0000
+Subject: [PATCH] skcms: do not use musttail with GCC on 32-bit x86
+
+Reviewed by NOBODY (OOPS!).
+
+GCC 15 honours [[clang::musttail]], and skcms enables it for GCC on
+every target apart from RISC-V, MIPS, PowerPC, LoongArch and MinGW. On
+32-bit x86 GCC cannot turn the stage calls of Transform_inl.h into tail
+calls, and skcms_TransformBaseline.cc fails to build with "cannot
+tail-call: tail call production failed", with GCC 15.3 and 16.2 alike.
+Leave musttail off there, as on the other targets GCC cannot handle.
+
+* Source/ThirdParty/skia/modules/skcms/src/skcms_internals.h:
+---
+ Source/ThirdParty/skia/modules/skcms/src/skcms_internals.h | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+--- a/Source/ThirdParty/skia/modules/skcms/src/skcms_internals.h
++++ b/Source/ThirdParty/skia/modules/skcms/src/skcms_internals.h
+@@ -60,7 +60,8 @@ extern "C" {
+         // GCC on RISCV, MIPS, PowerPC, LoongArch, and Windows (MinGW)
+         // does not support our tail call functions
+         // (https://gcc.gnu.org/bugzilla/show_bug.cgi?id=121784).
+-        #if __has_cpp_attribute(clang::musttail) && !defined(__riscv) \
++        #if __has_cpp_attribute(clang::musttail) && !defined(__i386__) \
++                                                 && !defined(__riscv) \
+                                                  && !defined(__mips__) \
+                                                  && !defined(__powerpc__) \
+                                                  && !defined(__loongarch__) \
