@@ -52,7 +52,7 @@ true case, matching the siblings.
      void store64(TrustedImm64 imm, BaseIndex address)
      {
          auto temp = temps<Data, Memory>();
-@@ -4550,6 +4564,16 @@ public:
+@@ -4555,6 +4569,16 @@ public:
          m_assembler.addiInsn(dest, falseSrc, Imm::I<0>());
      }
  

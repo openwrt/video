@@ -1,0 +1,37 @@
+From b3e77266e1a40adceea14377fbe897dbd09f0020 Mon Sep 17 00:00:00 2001
+From: Justin Michaud <jmichaud@igalia.com>
+Date: Mon, 10 Aug 2026 09:11:44 -0700
+Subject: [PATCH] [RISC-V] Fix build errors
+ https://bugs.webkit.org/show_bug.cgi?id=321326
+
+Reviewed by Yusuke Suzuki.
+
+Quick fixes for some bitrot.
+
+Canonical link: https://commits.webkit.org/318902@main
+---
+ Source/JavaScriptCore/lol/LOLJIT.cpp               | 2 +-
+ Source/JavaScriptCore/runtime/ScriptExecutable.cpp | 1 +
+ 2 files changed, 2 insertions(+), 1 deletion(-)
+
+--- a/Source/JavaScriptCore/lol/LOLJIT.cpp
++++ b/Source/JavaScriptCore/lol/LOLJIT.cpp
+@@ -2915,7 +2915,7 @@ void LOLJIT::emit_op_mod(const JSInstruc
+     m_fastAllocator.releaseScratches(allocations);
+ }
+ 
+-#elif CPU(ARM64)
++#elif CPU(ARM64) || CPU(RISCV64)
+ 
+ void LOLJIT::emit_op_mod(const JSInstruction* currentInstruction)
+ {
+--- a/Source/JavaScriptCore/runtime/ScriptExecutable.cpp
++++ b/Source/JavaScriptCore/runtime/ScriptExecutable.cpp
+@@ -26,6 +26,7 @@
+ #include "config.h"
+ 
+ #include "CodeBlock.h"
++#include "CompilationResult.h"
+ #include "Debugger.h"
+ #include "EvalCodeBlock.h"
+ #include "FunctionCodeBlock.h"

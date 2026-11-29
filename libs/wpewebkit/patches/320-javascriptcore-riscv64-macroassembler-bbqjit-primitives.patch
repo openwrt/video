@@ -33,7 +33,9 @@ MacroAssemblerRISCV64.h does not yet provide. Add them in four groups:
    the same pattern as the existing transfer32: load to a scratch
    register, store from it.
 
- * SIMD vector noop stubs (~44 methods). The RISC-V V vector extension
+ * SIMD vector noop stubs (47 methods, the relaxed SIMD ones
+   vectorRelaxed{Min,Max,Q15Mulr,DotI8x16I7x16,DotI8x16I7x16Add}
+   included). The RISC-V V vector extension
    is not part of the OpenWrt rv64gc baseline, and there is no SIMD
    codegen for RISCV64 in MacroAssemblerRISCV64.h. Options::useWasmSIMD
    is forced off on RISCV64, so the BBQJIT SIMD codepaths are
@@ -311,7 +313,7 @@ find when implementing the real codegen in follow-up work.
      void storePair32(RegisterID src1, RegisterID src2, RegisterID dest)
      {
          storePair32(src1, src2, dest, TrustedImm32(0));
-@@ -2150,6 +2344,116 @@ public:
+@@ -2150,6 +2344,121 @@ public:
      MACRO_ASSEMBLER_RISCV64_TEMPLATED_NOOP_METHOD(vectorMulSat);
      MACRO_ASSEMBLER_RISCV64_TEMPLATED_NOOP_METHOD(vectorDotProduct);
      MACRO_ASSEMBLER_RISCV64_TEMPLATED_NOOP_METHOD(vectorSwizzle);
@@ -409,6 +411,11 @@ find when implementing the real codegen in follow-up work.
 +    MACRO_ASSEMBLER_RISCV64_TEMPLATED_NOOP_METHOD(vectorStore16Lane);
 +    MACRO_ASSEMBLER_RISCV64_TEMPLATED_NOOP_METHOD(vectorStore32Lane);
 +    MACRO_ASSEMBLER_RISCV64_TEMPLATED_NOOP_METHOD(vectorStore64Lane);
++    MACRO_ASSEMBLER_RISCV64_TEMPLATED_NOOP_METHOD(vectorRelaxedMin);
++    MACRO_ASSEMBLER_RISCV64_TEMPLATED_NOOP_METHOD(vectorRelaxedMax);
++    MACRO_ASSEMBLER_RISCV64_TEMPLATED_NOOP_METHOD(vectorRelaxedQ15Mulr);
++    MACRO_ASSEMBLER_RISCV64_TEMPLATED_NOOP_METHOD(vectorRelaxedDotI8x16I7x16);
++    MACRO_ASSEMBLER_RISCV64_TEMPLATED_NOOP_METHOD(vectorRelaxedDotI8x16I7x16Add);
 +    // vectorExtractLane / vectorReplaceLane: by-value templated stubs.
 +    // The MACRO_ASSEMBLER_RISCV64_TEMPLATED_NOOP_METHOD form uses
 +    // Args&& forwarding references; binding a SIMDInfo::lane /
@@ -428,7 +435,7 @@ find when implementing the real codegen in follow-up work.
  
      template<PtrTag resultTag, PtrTag locationTag>
      static CodePtr<resultTag> readCallTarget(CodeLocationCall<locationTag> call)
-@@ -3520,6 +3824,26 @@ public:
+@@ -3520,6 +3829,26 @@ public:
          m_assembler.fsgnjxInsn<64>(dest, src, src);
      }
  
