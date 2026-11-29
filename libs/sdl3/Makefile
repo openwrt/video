@@ -108,10 +108,19 @@ define Package/libsdl3-tests/description
 endef
 
 define Package/libsdl3-tests/install
-	$(INSTALL_DIR) $(1)/usr/libexec/installed-tests
-	$(CP) $(PKG_INSTALL_DIR)/usr/libexec/installed-tests/* $(1)/usr/libexec/installed-tests
-	$(INSTALL_DIR) $(1)/usr/share/installed-tests
-	$(CP) $(PKG_INSTALL_DIR)/usr/share/installed-tests/* $(1)/usr/share/installed-tests
+	$(INSTALL_DIR) $(1)/usr/libexec/installed-tests/SDL3 \
+		$(1)/usr/share/installed-tests/SDL3/data
+	$(CP) $(PKG_INSTALL_DIR)/usr/share/installed-tests/SDL3/* \
+		$(1)/usr/share/installed-tests/SDL3
+	for f in $(PKG_INSTALL_DIR)/usr/libexec/installed-tests/SDL3/*; do \
+		if [ -x "$$$$f" ]; then \
+			$(CP) "$$$$f" $(1)/usr/libexec/installed-tests/SDL3/; \
+		else \
+			$(CP) "$$$$f" $(1)/usr/share/installed-tests/SDL3/data/; \
+			$(LN) "../../../share/installed-tests/SDL3/data/$$$${f##*/}" \
+				$(1)/usr/libexec/installed-tests/SDL3/; \
+		fi; \
+	done
 endef
 
 $(eval $(call BuildPackage,libsdl3))
