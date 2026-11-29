@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=mesa
 PKG_VERSION:=26.3.1
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.xz
 PKG_SOURCE_URL:=https://archive.mesa3d.org/
@@ -17,7 +17,7 @@ MESA_PYTHON_BUILD_DEPENDS:=python3/host python-mako/host python-packaging/host \
 			   python-pycparser/host python-yaml/host
 
 PKG_BUILD_DEPENDS:=$(MESA_PYTHON_BUILD_DEPENDS) glslang/host libva vulkan-headers \
-		   MESA_USE_LLVM:llvm MESA_USE_LLVM:mesa/host
+		   MESA_TARGET_LLVM:llvm MESA_USE_LLVM:mesa/host
 
 HOST_BUILD_DEPENDS:=$(MESA_PYTHON_BUILD_DEPENDS) spirv-tools/host MESA_USE_LLVM:llvm
 
@@ -85,13 +85,18 @@ config MESA_USE_LLVM
 	depends on aarch64||arm||i386||i686||loongarch64||mips||mipsel||mips64||mips64el||riscv64||x86_64
 	default y
 	help
-	  Build LLVM (the heavy 'llvm-mesa' static archive) and link it
-	  into the LLVM-using Mesa variants (amd, intel, tegra, nouveau,
-	  panfrost, virgl, zink, llvmpipe and all libvulkan-*). When
-	  disabled, only the LLVM-free variants (softpipe, broadcom,
-	  lima, etnaviv, libteflon-*) are buildable, but the llvm-mesa
-	  build is skipped entirely - much faster source builds at the
-	  cost of losing the LLVM-using variants.
+	  Build the host LLVM used by mesa_clc and the shader precompilers
+	  that intel, panfrost and most libvulkan-* drivers need. LLVM is
+	  cross-built and linked into a variant only where it is used at
+	  run time: intel (i915), llvmpipe, libvulkan-lvp and, on x86,
+	  amd (r300 on IGPs). When disabled, no LLVM is built at all and
+	  only the variants without any LLVM use are available.
+
+config MESA_TARGET_LLVM
+	bool
+	depends on MESA_USE_LLVM
+	default y if PACKAGE_libmesa-intel || PACKAGE_libmesa-llvmpipe || PACKAGE_libvulkan-lvp
+	default y if PACKAGE_libmesa-amd && (i386 || i686 || x86_64)
 endef
 
 LIBMESA_PROVIDERS:=
@@ -110,7 +115,8 @@ endef
 define Package/libmesa-amd
 $(call Package/libmesa/Default,$(1))
   TITLE+= (AMD)
-  DEPENDS+=accel-support +libdrm-amdgpu +libdrm-radeon +libelf @MESA_USE_LLVM
+  DEPENDS+=accel-support +libdrm-amdgpu +libdrm-radeon +libelf \
+	   @(MESA_USE_LLVM||!(i386||i686||x86_64))
   VARIANT:=amd
 endef
 
@@ -162,7 +168,7 @@ endef
 
 define Package/libmesa-tegra
 $(call Package/libmesa/Default,$(1))
-  DEPENDS+=accel-support +libdrm-tegra @(aarch64||arm) @MESA_USE_LLVM
+  DEPENDS+=accel-support +libdrm-tegra @(aarch64||arm)
   TITLE+= (NVIDIA Tegra)
   VARIANT:=tegra
 endef
@@ -190,7 +196,7 @@ endef
 
 define Package/libmesa-nouveau
 $(call Package/libmesa/Default,$(1))
-  DEPENDS+=accel-support +libdrm-nouveau @MESA_USE_LLVM
+  DEPENDS+=accel-support +libdrm-nouveau
   TITLE+= (NVIDIA)
   VARIANT:=nouveau
 endef
@@ -292,7 +298,7 @@ define Package/libmesa-zink
 $(call Package/libmesa/Default,$(1))
   TITLE+= (Zink GL via Vulkan)
   VARIANT:=vulkan
-  DEPENDS+=accel-support @MESA_USE_LLVM
+  DEPENDS+=accel-support
 endef
 
 define Package/libmesa-zink/description
@@ -399,7 +405,7 @@ define Package/libvulkan-lvp
 $(call Package/mesa/Default)
   DEPENDS+=+libatomic +libdisplay-info +libdrm +libstdcpp +libudev +libwayland +libzstd +zlib @MESA_USE_LLVM
   TITLE+= LLVM JIT CPU rendering Vulkan driver
-  VARIANT:=vulkan
+  VARIANT:=llvmpipe
 endef
 
 define Package/libvulkan-lvp/description
@@ -505,10 +511,6 @@ ifneq ($(CONFIG_PACKAGE_libvulkan-intel-hasvk),)
   VULKAN_DRIVERS+=intel_hasvk
 endif
 
-ifneq ($(CONFIG_PACKAGE_libvulkan-lvp),)
-  VULKAN_DRIVERS+=swrast
-endif
-
 ifneq ($(CONFIG_PACKAGE_libvulkan-nouveau),)
   VULKAN_DRIVERS+=nouveau
 endif
@@ -560,6 +562,9 @@ MESON_HOST_ARGS += \
 	-Dprecomp-compiler=disabled
 endif
 
+MESA_LLVM_VARIANTS:=intel llvmpipe $(if $(filter i386 i686 x86_64,$(ARCH)),amd)
+MESA_VARIANT_LLVM:=$(if $(CONFIG_MESA_USE_LLVM),$(filter $(MESA_LLVM_VARIANTS),$(BUILD_VARIANT)))
+
 MESON_ARGS += \
 	-Dplatforms=wayland \
 	-Dglx=disabled \
@@ -573,8 +578,8 @@ MESON_ARGS += \
 	-Dlibunwind=disabled \
 	-Dvalgrind=disabled \
 	-Dtools= \
-	-Dllvm=$(if $(CONFIG_MESA_USE_LLVM),en,dis)abled \
-	-Ddraw-use-llvm=$(if $(CONFIG_MESA_USE_LLVM),true,false) \
+	-Dllvm=$(if $(MESA_VARIANT_LLVM),en,dis)abled \
+	-Ddraw-use-llvm=$(if $(MESA_VARIANT_LLVM),true,false) \
 	-Dmesa-clc=$(if $(CONFIG_MESA_USE_LLVM),system,auto) \
 	-Dprecomp-compiler=system \
 	-Dlegacy-wayland=bind-wayland-display
@@ -597,16 +602,12 @@ endif
 
 ifeq ($(BUILD_VARIANT),etnaviv)
 MESON_ARGS += \
-	-Dgallium-drivers=etnaviv \
-	-Dllvm=disabled \
-	-Ddraw-use-llvm=false
+	-Dgallium-drivers=etnaviv
 endif
 
 ifeq ($(BUILD_VARIANT),broadcom)
 MESON_ARGS += \
-	-Dgallium-drivers=vc4,v3d \
-	-Dllvm=disabled \
-	-Ddraw-use-llvm=false
+	-Dgallium-drivers=vc4,v3d
 endif
 
 ifeq ($(BUILD_VARIANT),nouveau)
@@ -616,9 +617,7 @@ endif
 
 ifeq ($(BUILD_VARIANT),lima)
 MESON_ARGS += \
-	-Dgallium-drivers=lima \
-	-Dllvm=disabled \
-	-Ddraw-use-llvm=false
+	-Dgallium-drivers=lima
 endif
 
 ifeq ($(BUILD_VARIANT),panfrost)
@@ -638,31 +637,28 @@ endif
 
 ifeq ($(BUILD_VARIANT),softpipe)
 MESON_ARGS += \
-	-Dgallium-drivers=softpipe \
-	-Dllvm=disabled \
-	-Ddraw-use-llvm=false
+	-Dgallium-drivers=softpipe
 endif
 
 ifeq ($(BUILD_VARIANT),teflon-rocket)
 MESON_ARGS += \
 	-Dgallium-drivers=rocket \
-	-Dteflon=true \
-	-Dllvm=disabled \
-	-Ddraw-use-llvm=false
+	-Dteflon=true
 endif
 
 ifeq ($(BUILD_VARIANT),teflon-etnaviv)
 MESON_ARGS += \
 	-Dgallium-drivers=etnaviv \
-	-Dteflon=true \
-	-Dllvm=disabled \
-	-Ddraw-use-llvm=false
+	-Dteflon=true
 endif
 
 ifeq ($(BUILD_VARIANT),vulkan)
 MESON_ARGS += \
 	-Dgallium-drivers=zink \
 	-Dvulkan-drivers=$(subst $(space),$(comma),$(strip $(VULKAN_DRIVERS)))
+else ifeq ($(BUILD_VARIANT),llvmpipe)
+MESON_ARGS += \
+	-Dvulkan-drivers=$(if $(CONFIG_PACKAGE_libvulkan-lvp),swrast)
 else
 MESON_ARGS += \
 	-Dvulkan-drivers=
@@ -708,7 +704,7 @@ define Host/Configure
 endef
 
 
-ifneq ($(CONFIG_MESA_USE_LLVM),)
+ifneq ($(MESA_VARIANT_LLVM),)
 define Build/Configure/LLVMMesa
 	$(INSTALL_DIR) $(PKG_BUILD_DIR)/subprojects/llvm
 	$(LN) $(STAGING_DIR)/usr/bin $(PKG_BUILD_DIR)/subprojects/llvm
