@@ -1182,6 +1182,7 @@ static void
 become_idle (ply_boot_splash_plugin_t *plugin, ply_trigger_t *idle_trigger)
 {
 	animation_stop (plugin);
+	inputs_stop (plugin);
 	event_emit (plugin, "idle", NULL);
 	release_announce (plugin);
 

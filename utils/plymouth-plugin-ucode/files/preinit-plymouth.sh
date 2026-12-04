@@ -19,6 +19,19 @@ plymouth_preinit_devnodes() {
 	done
 }
 
+# preinit inherits procd's watchdog, which must not stay open in plymouthd
+plymouth_preinit_daemon() {
+	local fd
+
+	for fd in "/proc/$$/fd/"*; do
+		case "$(readlink "$fd")" in
+		/dev/watchdog*) eval "exec ${fd##*/}>&-" ;;
+		esac
+	done
+
+	exec /usr/sbin/plymouthd "$@"
+}
+
 plymouth_preinit_start() {
 	local card found
 
@@ -32,7 +45,7 @@ plymouth_preinit_start() {
 
 	[ -n "$found" ] || return 0
 
-	/usr/sbin/plymouthd --mode=boot --graphical-boot || return 0
+	(plymouth_preinit_daemon --mode=boot --graphical-boot) || return 0
 
 	/usr/bin/plymouth show-splash
 }
