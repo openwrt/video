@@ -1,4 +1,4 @@
-From 3598bc3a4bf0bba22a3b3824f223fc1905c5c4de Mon Sep 17 00:00:00 2001
+From 5dcf57baf74117e5079759f1ab6d1407926d304e Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Thu, 5 Nov 2026 09:23:09 +0000
 Subject: [PATCH] [GStreamer] Apply the sample range of YUV video frames
@@ -46,8 +46,6 @@ Kb 0.087 for SMPTE 240M as H.273, GStreamer and Skia do.
 (WebCore::CoordinatedPlatformLayerBufferYUV::paintToTextureMapper):
 (WebCore::CoordinatedPlatformLayerBufferYUV::skiaImage):
 * Source/WebCore/platform/graphics/texmap/coordinated/CoordinatedPlatformLayerBufferYUV.h:
-
-Signed-off-by: Daniel Golle <daniel@makrotopia.org>
 ---
  .../WebCore/platform/graphics/DMABufBuffer.h  |   5 +
  .../gstreamer/VideoFrameGStreamer.cpp         |   2 +

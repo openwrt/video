@@ -1,4 +1,4 @@
-From 0568da00950251858a3b32964d0e7768bbf944a3 Mon Sep 17 00:00:00 2001
+From b711bb4c58bb7a842aafac16816d14ffd2225e37 Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Wed, 11 Nov 2026 17:16:06 +0000
 Subject: [PATCH] [GStreamer][GBM] Video in an external-only DMA-BUF layout
@@ -30,8 +30,6 @@ glupload, which imports it as an external texture and converts it.
 * Source/WebCore/platform/graphics/texmap/coordinated/CoordinatedPlatformLayerBufferDMABuf.cpp:
 (WebCore::CoordinatedPlatformLayerBufferDMABuf::allPlaneFormats):
 * Source/WebCore/platform/graphics/texmap/coordinated/CoordinatedPlatformLayerBufferDMABuf.h:
-
-Signed-off-by: Daniel Golle <daniel@makrotopia.org>
 ---
  .../platform/graphics/egl/GLDisplay.cpp       | 42 +++++++++++++++++++
  .../CoordinatedPlatformLayerBufferDMABuf.cpp  | 11 +++++

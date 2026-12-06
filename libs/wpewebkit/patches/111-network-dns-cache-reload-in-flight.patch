@@ -1,0 +1,154 @@
+From 1f8cdbc19acaec76ff789344fa970812b92f627a Mon Sep 17 00:00:00 2001
+From: Daniel Golle <daniel@makrotopia.org>
+Date: Sun, 6 Dec 2026 13:18:20 +0000
+Subject: [PATCH] [GLib] A DNS lookup in flight across a resolver reload is
+ cached Need the bug URL (OOPS!).
+
+Reviewed by NOBODY (OOPS!).
+
+WebKitCachedResolver clears its cache on GResolver::reload, which GLib
+emits when /etc/resolv.conf changes. A lookup started before the reload
+still stores its result when it completes, so an answer obtained under
+the old configuration stays cached for the full cache lifetime. DNSCache
+now counts its clears; a lookup takes the count when it starts, and its
+result is cached only if the count is unchanged when it completes. The
+result is returned to the caller either way.
+
+* Source/WebKit/NetworkProcess/glib/DNSCache.cpp:
+(WebKit::DNSCache::generation):
+(WebKit::DNSCache::update):
+(WebKit::DNSCache::clear):
+* Source/WebKit/NetworkProcess/glib/DNSCache.h:
+* Source/WebKit/NetworkProcess/glib/WebKitCachedResolver.cpp:
+(webkitCachedResolverLookupByName):
+(webkitCachedResolverLookupByNameAsync):
+(webkitCachedResolverLookupByNameWithFlags):
+(webkitCachedResolverLookupByNameWithFlagsAsync):
+---
+ Source/WebKit/NetworkProcess/glib/DNSCache.cpp    | 13 ++++++++++++-
+ Source/WebKit/NetworkProcess/glib/DNSCache.h      |  5 ++++-
+ .../NetworkProcess/glib/WebKitCachedResolver.cpp  | 15 +++++++++++----
+ 3 files changed, 27 insertions(+), 6 deletions(-)
+
+--- a/Source/WebKit/NetworkProcess/glib/DNSCache.cpp
++++ b/Source/WebKit/NetworkProcess/glib/DNSCache.cpp
+@@ -76,9 +76,19 @@ std::optional<Vector<GRefPtr<GInetAddres
+     return response.addressList;
+ }
+ 
+-void DNSCache::update(const CString& host, Vector<GRefPtr<GInetAddress>>&& addressList, Type type)
++unsigned DNSCache::generation()
+ {
+     Locker locker { m_lock };
++    return m_generation;
++}
++
++void DNSCache::update(const CString& host, Vector<GRefPtr<GInetAddress>>&& addressList,
++    unsigned generation, Type type)
++{
++    Locker locker { m_lock };
++    if (generation != m_generation)
++        return;
++
+     auto& map = mapForType(type);
+     CachedResponse response = { WTF::move(addressList), MonotonicTime::now() + expireInterval };
+     auto addResult = map.set(host, WTF::move(response));
+@@ -125,6 +135,7 @@ void DNSCache::removeExpiredResponsesFir
+ void DNSCache::clear()
+ {
+     Locker locker { m_lock };
++    m_generation++;
+     m_dnsMap.clear();
+     m_ipv4Map.clear();
+     m_ipv6Map.clear();
+--- a/Source/WebKit/NetworkProcess/glib/DNSCache.h
++++ b/Source/WebKit/NetworkProcess/glib/DNSCache.h
+@@ -44,7 +44,9 @@ public:
+ 
+     enum class Type { Default, IPv4Only, IPv6Only };
+     std::optional<Vector<GRefPtr<GInetAddress>>> lookup(const CString& host, Type = Type::Default);
+-    void update(const CString& host, Vector<GRefPtr<GInetAddress>>&&, Type = Type::Default);
++    unsigned generation();
++    void update(const CString& host, Vector<GRefPtr<GInetAddress>>&&, unsigned generation,
++        Type = Type::Default);
+     void clear();
+ 
+ private:
+@@ -66,6 +68,7 @@ private:
+     DNSCacheMap m_dnsMap WTF_GUARDED_BY_LOCK(m_lock);
+     DNSCacheMap m_ipv4Map;
+     DNSCacheMap m_ipv6Map;
++    unsigned m_generation WTF_GUARDED_BY_LOCK(m_lock) { 0 };
+     RunLoop::Timer m_expiredTimer;
+ };
+ 
+--- a/Source/WebKit/NetworkProcess/glib/WebKitCachedResolver.cpp
++++ b/Source/WebKit/NetworkProcess/glib/WebKitCachedResolver.cpp
+@@ -68,6 +68,7 @@ static Vector<GRefPtr<GInetAddress>> add
+ struct LookupAsyncData {
+     CString hostname;
+     DNSCache::Type dnsCacheType { DNSCache::Type::Default };
++    unsigned generation { 0 };
+ };
+ WEBKIT_DEFINE_ASYNC_DATA_STRUCT(LookupAsyncData)
+ 
+@@ -78,9 +79,10 @@ static GList* webkitCachedResolverLookup
+     if (addressList)
+         return addressListVectorToGList(addressList.value());
+ 
++    auto generation = priv->cache->generation();
+     auto* returnValue = g_resolver_lookup_by_name(priv->wrappedResolver.get(), hostname, cancellable, error);
+     if (returnValue)
+-        priv->cache->update(hostname, addressListGListToVector(returnValue));
++        priv->cache->update(hostname, addressListGListToVector(returnValue), generation);
+     return returnValue;
+ }
+ 
+@@ -96,6 +98,7 @@ static void webkitCachedResolverLookupBy
+ 
+     auto* asyncData = createLookupAsyncData();
+     asyncData->hostname = hostname;
++    asyncData->generation = priv->cache->generation();
+     g_task_set_task_data(task.get(), asyncData, reinterpret_cast<GDestroyNotify>(destroyLookupAsyncData));
+     g_resolver_lookup_by_name_async(priv->wrappedResolver.get(), hostname, cancellable, [](GObject* resolver, GAsyncResult* result, gpointer userData) {
+         GRefPtr<GTask> task = adoptGRef(G_TASK(userData));
+@@ -103,7 +106,8 @@ static void webkitCachedResolverLookupBy
+         if (auto* addressList = g_resolver_lookup_by_name_finish(G_RESOLVER(resolver), result, &error.outPtr())) {
+             auto* priv = WEBKIT_CACHED_RESOLVER(g_task_get_source_object(task.get()))->priv;
+             auto* asyncData = static_cast<LookupAsyncData*>(g_task_get_task_data(task.get()));
+-            priv->cache->update(asyncData->hostname, addressListGListToVector(addressList));
++            priv->cache->update(asyncData->hostname, addressListGListToVector(addressList),
++                asyncData->generation);
+             g_task_return_pointer(task.get(), addressList, reinterpret_cast<GDestroyNotify>(g_resolver_free_addresses));
+         } else
+             g_task_return_error(task.get(), error.release());
+@@ -137,9 +141,10 @@ static GList* webkitCachedResolverLookup
+     if (addressList)
+         return addressListVectorToGList(addressList.value());
+ 
++    auto generation = priv->cache->generation();
+     auto* returnValue = g_resolver_lookup_by_name_with_flags(priv->wrappedResolver.get(), hostname, flags, cancellable, error);
+     if (returnValue)
+-        priv->cache->update(hostname, addressListGListToVector(returnValue), cacheType);
++        priv->cache->update(hostname, addressListGListToVector(returnValue), generation, cacheType);
+     return returnValue;
+ }
+ 
+@@ -157,6 +162,7 @@ static void webkitCachedResolverLookupBy
+     auto* asyncData = createLookupAsyncData();
+     asyncData->hostname = hostname;
+     asyncData->dnsCacheType = cacheType;
++    asyncData->generation = priv->cache->generation();
+     g_task_set_task_data(task.get(), asyncData, reinterpret_cast<GDestroyNotify>(destroyLookupAsyncData));
+     g_resolver_lookup_by_name_with_flags_async(priv->wrappedResolver.get(), hostname, flags, cancellable, [](GObject* resolver, GAsyncResult* result, gpointer userData) {
+         GRefPtr<GTask> task = adoptGRef(G_TASK(userData));
+@@ -164,7 +170,8 @@ static void webkitCachedResolverLookupBy
+         if (auto* addressList = g_resolver_lookup_by_name_with_flags_finish(G_RESOLVER(resolver), result, &error.outPtr())) {
+             auto* priv = WEBKIT_CACHED_RESOLVER(g_task_get_source_object(task.get()))->priv;
+             auto* asyncData = static_cast<LookupAsyncData*>(g_task_get_task_data(task.get()));
+-            priv->cache->update(asyncData->hostname, addressListGListToVector(addressList), asyncData->dnsCacheType);
++            priv->cache->update(asyncData->hostname, addressListGListToVector(addressList),
++                asyncData->generation, asyncData->dnsCacheType);
+             g_task_return_pointer(task.get(), addressList, reinterpret_cast<GDestroyNotify>(g_resolver_free_addresses));
+         } else
+             g_task_return_error(task.get(), error.release());

@@ -1,4 +1,4 @@
-From a571ac2e73f9a563b53e115e17e349eed0b3bc65 Mon Sep 17 00:00:00 2001
+From 3f30cfc85a9d30f723decc938af10c6e70f153a9 Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Thu, 5 Nov 2026 09:20:30 +0000
 Subject: [PATCH] [GStreamer] Select the YUV matrix from the colorimetry matrix
@@ -33,8 +33,6 @@ through.
 (WebCore::CoordinatedPlatformLayerBufferVideo::createBufferFromGLMemory):
 (WebCore::yuvColorSpaceFromVideoInfo): Deleted.
 * Source/WebCore/platform/graphics/texmap/coordinated/CoordinatedPlatformLayerBufferYUV.h:
-
-Signed-off-by: Daniel Golle <daniel@makrotopia.org>
 ---
  .../gstreamer/VideoFrameGStreamer.cpp         | 44 +++++++++++++------
  .../graphics/gstreamer/VideoFrameGStreamer.h  | 10 ++++-

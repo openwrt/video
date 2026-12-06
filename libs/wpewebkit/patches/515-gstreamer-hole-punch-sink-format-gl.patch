@@ -1,0 +1,115 @@
+From 8d308f43bda15c104e1b89ad71dc201a745a1996 Mon Sep 17 00:00:00 2001
+From: Daniel Golle <daniel@makrotopia.org>
+Date: Tue, 1 Dec 2026 10:00:00 +0200
+Subject: [PATCH] [GStreamer] Let a hole-punch quirk leave video its sink
+ cannot take to GL
+
+A hole-punch sink takes only the formats the display planes scan out.
+A hardware decoder whose dma-bufs none of the planes takes, such as the
+NV12 of the Allwinner H618's Cedrus decoder with DE33 planes that scan
+out RGB only, reaches the GL sink only by sending system-memory caps.
+Legacy playbin adds the decoder's own system-memory formats to the
+answer of the sink, the decoder prefers its tiled NV12_32L32 among them,
+the GL sink does not take that format, and negotiation fails. When the
+quirk leaves software-decoded video to GL, the player now puts the GL
+sink in place of the hole-punch sink once the hole-punch sink takes
+none of the formats a decoder queries the sink caps with, or not the
+dma-buf caps the decoder sends, so the decoder negotiates its output
+with the GL sink.
+---
+ .../gstreamer/MediaPlayerPrivateGStreamer.cpp | 52 ++++++++++++++-----
+ .../gstreamer/MediaPlayerPrivateGStreamer.h   |  3 +-
+ 2 files changed, 41 insertions(+), 14 deletions(-)
+
+--- a/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.cpp
++++ b/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.cpp
+@@ -3891,30 +3891,56 @@ void MediaPlayerPrivateGStreamer::leaveH
+         leaveHolePunch(decoder);
+         return;
+     case DecoderOutputMemory::Either:
+-        leaveHolePunchOnSystemMemoryOutput(decoder);
+-        return;
+     case DecoderOutputMemory::DMABuf:
++        leaveHolePunchUnlessSinkTakesOutput(decoder);
+         return;
+     }
+ }
+ 
+-// The first caps leave the decoder before decodebin exposes its pad, so playbin still holds the bin unlinked.
+-void MediaPlayerPrivateGStreamer::leaveHolePunchOnSystemMemoryOutput(GstElement* decoder)
++bool MediaPlayerPrivateGStreamer::holePunchSinkTakesAnyOf(GstCaps* caps) const
++{
++    GRefPtr binPad = adoptGRef(gst_element_get_static_pad(m_holePunchVideoSinkBin.get(), "sink"));
++    GRefPtr holePunchSinkPad = adoptGRef(gst_ghost_pad_get_target(GST_GHOST_PAD_CAST(binPad.get())));
++    if (!holePunchSinkPad)
++        return false;
++
++    GRefPtr sinkCaps = adoptGRef(gst_pad_query_caps(holePunchSinkPad.get(), caps));
++    return !gst_caps_is_empty(sinkCaps.get());
++}
++
++// A decoder asks the sink for its caps, filtered by the formats it can put out, before it sends the caps it chose.
++// Until those caps leave it, playbin and playbin3 accept the GL sink in the bin in place of the hole-punch sink.
++void MediaPlayerPrivateGStreamer::leaveHolePunchUnlessSinkTakesOutput(GstElement* decoder)
+ {
+     GRefPtr srcPad = adoptGRef(gst_element_get_static_pad(decoder, "src"));
+     if (!srcPad)
+         return;
+ 
+-    auto probe = PadProbeHandle<MediaPlayerPrivateGStreamer>::create(*this, WTF::move(srcPad), GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, [](const auto& player, const auto& pad, auto info) -> GstPadProbeReturn {
+-        auto* event = gst_pad_probe_info_get_event(info);
+-        if (GST_EVENT_TYPE(event) != GST_EVENT_CAPS)
+-            return GST_PAD_PROBE_OK;
+-
+-        GstCaps* caps;
+-        gst_event_parse_caps(event, &caps);
+-        if (capsFeaturesContainDMABuf(gst_caps_get_features(caps, 0)))
++    auto probeType = static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM | GST_PAD_PROBE_TYPE_QUERY_DOWNSTREAM);
++    auto probe = PadProbeHandle<MediaPlayerPrivateGStreamer>::create(*this, WTF::move(srcPad), probeType, [](const auto& player, const auto& pad, auto info) -> GstPadProbeReturn {
++        if (player->m_hasLeftHolePunch)
+             return GST_PAD_PROBE_REMOVE;
+ 
++        if (GST_IS_QUERY(GST_PAD_PROBE_INFO_DATA(info))) {
++            auto* query = GST_PAD_PROBE_INFO_QUERY(info);
++            if (GST_QUERY_TYPE(query) != GST_QUERY_CAPS || !(GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_PUSH))
++                return GST_PAD_PROBE_OK;
++
++            GstCaps* filter;
++            gst_query_parse_caps(query, &filter);
++            if (!filter || player->holePunchSinkTakesAnyOf(filter))
++                return GST_PAD_PROBE_OK;
++        } else {
++            auto* event = GST_PAD_PROBE_INFO_EVENT(info);
++            if (GST_EVENT_TYPE(event) != GST_EVENT_CAPS)
++                return GST_PAD_PROBE_OK;
++
++            GstCaps* caps;
++            gst_event_parse_caps(event, &caps);
++            if (capsFeaturesContainDMABuf(gst_caps_get_features(caps, 0)) && player->holePunchSinkTakesAnyOf(caps))
++                return GST_PAD_PROBE_REMOVE;
++        }
++
+         GRefPtr decoder = adoptGRef(gst_pad_get_parent_element(pad.get()));
+         player->leaveHolePunch(decoder.get());
+         return GST_PAD_PROBE_REMOVE;
+@@ -3929,7 +3955,7 @@ void MediaPlayerPrivateGStreamer::leaveH
+     if (m_hasLeftHolePunch.exchange(true))
+         return;
+ 
+-    GST_INFO_OBJECT(pipeline(), "%" GST_PTR_FORMAT " decodes into system memory, its video is drawn with GL", decoder);
++    GST_INFO_OBJECT(pipeline(), "The hole-punch sink does not take the output of %" GST_PTR_FORMAT ", its video is drawn with GL", decoder);
+     auto* bin = GST_BIN_CAST(m_holePunchVideoSinkBin.get());
+     GRefPtr binPad = adoptGRef(gst_element_get_static_pad(m_holePunchVideoSinkBin.get(), "sink"));
+     GRefPtr holePunchSinkPad = adoptGRef(gst_ghost_pad_get_target(GST_GHOST_PAD_CAST(binPad.get())));
+--- a/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.h
++++ b/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.h
+@@ -328,7 +328,8 @@ protected:
+     GstElement* createHolePunchVideoSinkBin();
+     void configureVideoSinkForPlayback(GstElement*);
+     void leaveHolePunchForSoftwareDecoder(GstElement* decoder);
+-    void leaveHolePunchOnSystemMemoryOutput(GstElement* decoder);
++    bool holePunchSinkTakesAnyOf(GstCaps*) const;
++    void leaveHolePunchUnlessSinkTakesOutput(GstElement* decoder);
+     void leaveHolePunch(GstElement* decoder);
+     void pushNextHolePunchBuffer(IsInitialBuffer = IsInitialBuffer::No);
+     void watchHolePunchVideoSize();

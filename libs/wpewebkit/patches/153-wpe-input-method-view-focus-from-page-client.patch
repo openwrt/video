@@ -1,0 +1,51 @@
+From 96bbf10a97924af1779bec03fabf785bca9113b8 Mon Sep 17 00:00:00 2001
+From: Daniel Golle <daniel@makrotopia.org>
+Date: Mon, 7 Dec 2026 02:05:52 +0000
+Subject: [PATCH] [WPE] A field focused right after the view gets the focus
+ does not enable the input method Need the bug URL (OOPS!).
+
+Reviewed by NOBODY (OOPS!).
+
+InputMethodFilter::setState() notifies the input method context of a focus in only when the view
+is focused, and took that from WebPageProxy::isViewFocused(). The page's activity state is updated
+after the view's, by WebPageProxy::dispatchActivityStateChange() from a zero delay timer. On WPE
+that timer has a lower priority than IPC and Wayland events, so while the main loop has events
+pending, the input method state of a field focused just after the view got the focus can arrive
+first. The context then got no focus in, and nothing sent one later: the input method stayed
+disabled until the view lost and regained the focus.
+
+Ask the page client, which answers from the view's own focus state. The view updates that state
+before notifying the page, in the handler that also notifies the filter of the focus change.
+
+Tests: Tools/TestWebKitAPI/Tests/WebKit/WKWebView/glib/TestInputMethodContext.cpp
+
+* Source/WebKit/UIProcess/API/glib/InputMethodFilter.cpp:
+(WebKit::InputMethodFilter::isViewFocused const):
+* Tools/TestWebKitAPI/Tests/WebKit/WKWebView/glib/TestInputMethodContext.cpp:
+(quitMainLoopWhenContentTypeNotified):
+(testWebKitInputMethodContextFocusBeforeActivityStateUpdate):
+(beforeAll):
+---
+ Source/WebKit/UIProcess/API/glib/InputMethodFilter.cpp | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+--- a/Source/WebKit/UIProcess/API/glib/InputMethodFilter.cpp
++++ b/Source/WebKit/UIProcess/API/glib/InputMethodFilter.cpp
+@@ -20,6 +20,7 @@
+ #include "config.h"
+ #include "InputMethodFilter.h"
+ 
++#include "PageClient.h"
+ #include "WebKitInputMethodContextPrivate.h"
+ #include "WebKitWebViewPrivate.h"
+ #include "WebPageProxy.h"
+@@ -144,7 +145,8 @@ bool InputMethodFilter::isViewFocused()
+ 
+     auto* webView = webkitInputMethodContextGetWebView(m_context.get());
+     ASSERT(webView);
+-    return webkitWebViewGetPage(webView).isViewFocused();
++    RefPtr pageClient = webkitWebViewGetPage(webView).pageClient();
++    return pageClient && pageClient->isViewFocused();
+ }
+ 
+ static WebKitInputPurpose toWebKitPurpose(InputMethodState::Purpose purpose)

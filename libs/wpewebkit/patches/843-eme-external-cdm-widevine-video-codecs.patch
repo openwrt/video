@@ -1,4 +1,4 @@
-From 1189970c1d9ca33959a261537078e1ac94dcbfb4 Mon Sep 17 00:00:00 2001
+From 348123dee4b11d352597fb4a10c5c43c93e3ad43 Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Wed, 11 Nov 2026 09:53:20 +0200
 Subject: [PATCH] [EME] external CDM: claim the video codecs the Widevine CDM
@@ -16,8 +16,6 @@ the decoder hands to the CDM are claimed. Encrypted WebM video reaches
 the decryptor, and the Widevine CDM decrypts video only while decoding
 it, so requestMediaKeySystemAccess() refuses Widevine video in WebM,
 whatever decoders the media engine has.
-
-Signed-off-by: Daniel Golle <daniel@makrotopia.org>
 ---
  .../graphics/gstreamer/eme/CDMExternalCDM.cpp | 71 ++++++++++++++++++-
  .../graphics/gstreamer/eme/CDMExternalCDM.h   |  3 +

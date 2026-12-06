@@ -1,4 +1,4 @@
-From d8b44c87676a940cbd93423fa532b6a776fb96c4 Mon Sep 17 00:00:00 2001
+From 7f752e9338458fb4d4ac3c6df704a51a330dad38 Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Sat, 24 Oct 2026 15:41:10 +0300
 Subject: [PATCH] [WPE] Bind a network session to an uplink
@@ -16,8 +16,11 @@ address, per family. A connection that cannot be pinned fails closed.
 The uplink is given as "<interface|address|subnet>[;dns=<server>,...]".
 When it is set, the full value is handed to uplinkdns_uplink_add() if
 that symbol is present, so names resolve through the same uplink the
-socket binds to; absent it, the system resolver is used. The bind runs
-for every connection at the connecting stage, before connect.
+socket binds to; absent it, the system resolver is used. The first
+uplink the library accepts drops the addresses the process's resolver
+cache holds through the resolver's "reload" signal, as those came from
+the system resolver. The bind runs for every connection at the
+connecting stage, before connect.
 
 * Source/WebCore/platform/network/soup/SoupNetworkSession.cpp:
 (WebCore::inetAddressForInterface):
@@ -25,6 +28,7 @@ for every connection at the connecting stage, before connect.
 (WebCore::resolveUplinkSubnet):
 (WebCore::resolveUplink):
 (WebCore::SoupNetworkSession::bindConnectionToUplink):
+(WebCore::dropResolverCacheOnFirstUplink):
 (WebCore::SoupNetworkSession::setUplink):
 * Source/WebCore/platform/network/soup/SoupNetworkSession.h:
 * Source/WebKit/NetworkProcess/NetworkProcess.h:
@@ -47,7 +51,7 @@ for every connection at the connecting stage, before connect.
 (WebKit::WebsiteDataStore::platformSetNetworkParameters):
 (WebKit::WebsiteDataStore::setUplink):
 ---
- .../network/soup/SoupNetworkSession.cpp       | 170 ++++++++++++++++++
+ .../network/soup/SoupNetworkSession.cpp       | 183 ++++++++++++++++++
  .../network/soup/SoupNetworkSession.h         |   4 +
  Source/WebKit/NetworkProcess/NetworkProcess.h |   1 +
  .../NetworkProcess/NetworkProcess.messages.in |   1 +
@@ -58,8 +62,8 @@ for every connection at the connecting stage, before connect.
  .../NetworkProcess/soup/NetworkSessionSoup.h  |   1 +
  .../API/glib/WebKitNetworkSession.cpp         |  45 ++++-
  .../UIProcess/WebsiteData/WebsiteDataStore.h  |   3 +
- .../WebsiteData/soup/WebsiteDataStoreSoup.cpp |  10 ++
- 12 files changed, 250 insertions(+), 1 deletion(-)
+ .../WebsiteData/soup/WebsiteDataStoreSoup.cpp |  10 +
+ 12 files changed, 263 insertions(+), 1 deletion(-)
 
 --- a/Source/WebCore/platform/network/soup/SoupNetworkSession.cpp
 +++ b/Source/WebCore/platform/network/soup/SoupNetworkSession.cpp
@@ -87,7 +91,7 @@ for every connection at the connecting stage, before connect.
  
  namespace WebCore {
  
-@@ -301,6 +309,168 @@ void SoupNetworkSession::setProxySetting
+@@ -301,6 +309,181 @@ void SoupNetworkSession::setProxySetting
      soup_session_abort(m_soupSession.get());
  }
  
@@ -230,6 +234,18 @@ for every connection at the connecting stage, before connect.
 +    g_socket_close(socket, nullptr);
 +}
 +
++static void dropResolverCacheOnFirstUplink()
++{
++    static bool dropped;
++    if (dropped)
++        return;
++    dropped = true;
++
++    // Addresses cached until now came from the system resolver.
++    GRefPtr<GResolver> resolver = adoptGRef(g_resolver_get_default());
++    g_signal_emit_by_name(resolver.get(), "reload");
++}
++
 +void SoupNetworkSession::setUplink(const String& uplink)
 +{
 +    m_uplink = uplink;
@@ -241,8 +257,9 @@ for every connection at the connecting stage, before connect.
 +    // resolve through the uplink the socket is bound to below. There is no link
 +    // dependency: without the library the lookups use the system resolver.
 +    using UplinkAddFunction = int (*)(const char*);
-+    if (auto uplinkAdd = reinterpret_cast<UplinkAddFunction>(dlsym(RTLD_DEFAULT, "uplinkdns_uplink_add")))
-+        uplinkAdd(m_uplink.utf8().data());
++    auto uplinkAdd = reinterpret_cast<UplinkAddFunction>(dlsym(RTLD_DEFAULT, "uplinkdns_uplink_add"));
++    if (uplinkAdd && uplinkAdd(m_uplink.utf8().data()) >= 0)
++        dropResolverCacheOnFirstUplink();
 +
 +    g_signal_connect(m_soupSession.get(), "request-queued", G_CALLBACK(+[](SoupSession*, SoupMessage* message, gpointer userData) {
 +        g_signal_connect(message, "network-event", G_CALLBACK(+[](SoupMessage*, GSocketClientEvent event, GIOStream* connection, gpointer userData) {
