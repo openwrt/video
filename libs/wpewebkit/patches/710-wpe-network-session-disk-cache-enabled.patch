@@ -1,4 +1,4 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From 35f95b897f3313f6078203d54ed1f0f5cd8c558c Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Sat, 7 Nov 2026 01:20:36 +0000
 Subject: [PATCH] [WPE] Let a network session keep HTTP resources in memory
@@ -13,8 +13,6 @@ when FALSE, the session's website data store gets no network cache
 directory, so the network process opens no disk cache for it. Cookies,
 storage and the rest of the data under the cache directory stay as they
 are.
-
-Signed-off-by: Daniel Golle <daniel@makrotopia.org>
 ---
  .../API/glib/WebKitNetworkSession.cpp         | 28 ++++++++++++++++++-
  .../API/glib/WebKitWebsiteDataManager.cpp     | 10 ++++++-

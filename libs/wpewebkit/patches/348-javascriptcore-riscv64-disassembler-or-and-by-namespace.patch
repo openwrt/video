@@ -1,4 +1,4 @@
-From 55f47027b4a18f04fae9f19ac969c5bb4cfc282d Mon Sep 17 00:00:00 2001
+From 2b28962d56e07cf61f0040eea68743e21dc6d9de Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Sat, 14 Nov 2026 03:27:42 +0000
 Subject: [PATCH] JavaScriptCore: RISCV64: name OR and AND by namespace in the
@@ -21,8 +21,6 @@ RTypeDefaultFormatting in this file does.
 
 * Source/JavaScriptCore/disassembler/RISCV64Disassembler.cpp:
 (JSC::RISCV64Disassembler::disassembleOpcode):
-
-Signed-off-by: Daniel Golle <daniel@makrotopia.org>
 ---
  Source/JavaScriptCore/disassembler/RISCV64Disassembler.cpp | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)

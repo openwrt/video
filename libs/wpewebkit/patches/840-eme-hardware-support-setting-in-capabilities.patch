@@ -1,4 +1,4 @@
-From f0c40055795e135f92b373124a7bf53f1711702a Mon Sep 17 00:00:00 2001
+From 186a47129344e9283d9bf0a4f8adc519f9a00b7e Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Wed, 11 Nov 2026 09:18:13 +0200
 Subject: [PATCH] [EME] Apply the hardware-support setting to key system
@@ -11,8 +11,6 @@ hardware decoders is accepted whenever a software decoder exists, while
 canPlayType() and MediaSource.isTypeSupported() refuse it. After
 decryption such a stream goes to the same decoders as clear media, so
 the capability check now carries the document's setting as well.
-
-Signed-off-by: Daniel Golle <daniel@makrotopia.org>
 ---
  Source/WebCore/Modules/encryptedmedia/CDM.cpp         | 1 +
  Source/WebCore/platform/encryptedmedia/CDMPrivate.cpp | 5 ++++-

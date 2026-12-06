@@ -1,4 +1,4 @@
-From 55076ca81cfe91ffc7887ccee1dee4bd2583ae97 Mon Sep 17 00:00:00 2001
+From fa9e0048e75e9dee7271aa00710a3fbf39ee5244 Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Tue, 10 Nov 2026 11:21:31 +0200
 Subject: [PATCH] [GStreamer] Let a hole-punch quirk leave software-decoded
@@ -21,8 +21,6 @@ and the decoder negotiates its output only after it has been added, so
 on either the decoder's output meets the GL sink. The Kodi quirk asks
 for it, so that video the Widevine CDM or another software decoder puts
 out is drawn with GL while hardware-decoded video stays on Kodi's plane.
-
-Signed-off-by: Daniel Golle <daniel@makrotopia.org>
 ---
  .../gstreamer/MediaPlayerPrivateGStreamer.cpp | 192 ++++++++++++++++--
  .../gstreamer/MediaPlayerPrivateGStreamer.h   |  12 ++

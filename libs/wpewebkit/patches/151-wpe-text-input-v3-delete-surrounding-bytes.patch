@@ -1,0 +1,83 @@
+From e7925a300efb9ee2ccfbdf01414f66f489efec75 Mon Sep 17 00:00:00 2001
+From: Daniel Golle <daniel@makrotopia.org>
+Date: Sun, 6 Dec 2026 01:39:55 +0000
+Subject: [PATCH] [WPE] Wayland text-input-v3 surrounding text deletions are
+ counted in bytes, but are used as UTF-16 code units Need the bug URL (OOPS!).
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Reviewed by NOBODY (OOPS!).
+
+The text-input-v3 delete_surrounding_text event gives before_length and after_length in bytes,
+counted before the start and after the end of the selection. They were passed on unchanged to
+delete-surrounding, which counts UTF-16 code units. With text that is not ASCII before the cursor,
+WebPage::deleteSurrounding() deleted more characters than the input method asked for, or nothing at
+all when the byte count was larger than the cursor offset in UTF-16 code units. An input method
+replacing "grüße" (7 bytes, 5 characters) left the old text in place and appended the new one.
+
+Convert both lengths to UTF-16 code units in the surrounding text last sent to the compositor, in
+which the input method counted them, clamped to that text. delete-surrounding deletes one range
+from the start of the selection and collapses the selection, so with a selection the range covers
+the text before it, the selection and the text after it. When both lengths are zero nothing is
+emitted, so the selection stays for the commit string that replaces it.
+
+No new tests: the API tests cannot make a Wayland compositor send text-input events.
+
+* Source/WebKit/WPEPlatform/wpe/wayland/WPEInputMethodContextWaylandV3.cpp:
+(surroundingUTF16Offset):
+(textInputV3DeleteSurroundingTextApply):
+---
+ .../WPEInputMethodContextWaylandV3.cpp        | 35 ++++++++++++++++---
+ 1 file changed, 30 insertions(+), 5 deletions(-)
+
+--- a/Source/WebKit/WPEPlatform/wpe/wayland/WPEInputMethodContextWaylandV3.cpp
++++ b/Source/WebKit/WPEPlatform/wpe/wayland/WPEInputMethodContextWaylandV3.cpp
+@@ -328,17 +328,42 @@ static void textInputV3CommitApply(TextI
+     g_clear_pointer(&priv->pendingCommit, g_free);
+ }
+ 
++// text-input-v3 counts the surrounding text to delete in bytes, but WPEInputMethodContext counts it in UTF-16 code units.
++// Offsets out of range are clamped, and an offset inside a character counts as after it.
++static unsigned surroundingUTF16Offset(std::span<const char> text, size_t byteOffset)
++{
++    const char* end = text.subspan(std::min(byteOffset, text.size())).data();
++    unsigned offset = 0;
++    for (const char* character = text.data(); character < end; character = g_utf8_next_char(character))
++        offset += U16_LENGTH(g_utf8_get_char(character));
++    return offset;
++}
++
+ static void textInputV3DeleteSurroundingTextApply(TextInputV3Global* global, uint32_t serial)
+ {
+     auto* priv = WPE_IM_CONTEXT_WAYLAND_V3(global->current)->priv;
+ 
+     bool valid = global->serial == serial;
+     if ((valid && priv->pendingSurroundingDelete.beforeLength) || priv->pendingSurroundingDelete.afterLength) {
+-        g_signal_emit_by_name(global->current,
+-            "delete-surrounding",
+-            -priv->pendingSurroundingDelete.beforeLength,
+-            priv->pendingSurroundingDelete.beforeLength +
+-            priv->pendingSurroundingDelete.afterLength);
++        unsigned beforeLength = priv->pendingSurroundingDelete.beforeLength;
++        unsigned afterLength = priv->pendingSurroundingDelete.afterLength;
++        unsigned selectionLength = 0;
++        if (priv->surrounding.text) {
++            auto text = unsafeSpan(priv->surrounding.text.get());
++            size_t selectionStart = std::min(priv->surrounding.cursorIndex, priv->surrounding.anchorIndex);
++            size_t selectionEnd = std::max(priv->surrounding.cursorIndex, priv->surrounding.anchorIndex);
++            size_t deleteStart = selectionStart - std::min<size_t>(beforeLength, selectionStart);
++            unsigned selectionStartOffset = surroundingUTF16Offset(text, selectionStart);
++            unsigned selectionEndOffset = surroundingUTF16Offset(text, selectionEnd);
++            beforeLength = selectionStartOffset - surroundingUTF16Offset(text, deleteStart);
++            afterLength = surroundingUTF16Offset(text, selectionEnd + afterLength) - selectionEndOffset;
++            selectionLength = selectionEndOffset - selectionStartOffset;
++        }
++        // delete-surrounding removes one range and collapses the selection, so the range spans it.
++        if (beforeLength || afterLength) {
++            g_signal_emit_by_name(global->current, "delete-surrounding", -static_cast<int>(beforeLength),
++                beforeLength + selectionLength + afterLength);
++        }
+     }
+     priv->pendingSurroundingDelete.beforeLength = 0;
+     priv->pendingSurroundingDelete.afterLength = 0;

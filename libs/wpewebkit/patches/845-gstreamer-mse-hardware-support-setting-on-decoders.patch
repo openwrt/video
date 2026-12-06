@@ -1,4 +1,4 @@
-From f7ca00b47dfff3c19180591e3d7a8a6e9d71c47a Mon Sep 17 00:00:00 2001
+From d72519871d3c4c8859ea9606a84d639246cc17d1 Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Wed, 11 Nov 2026 09:53:40 +0200
 Subject: [PATCH] [GStreamer][MSE] Hold video decoding to the hardware-support
@@ -14,8 +14,6 @@ fails a stream whose codec the setting reserves for hardware when a
 software decoder receives it in the clear, with the codec matched by
 its RFC 6381 and its WebM name. Encrypted input goes to a decoder
 inside a CDM and stays allowed. Progressive playback is unchanged.
-
-Signed-off-by: Daniel Golle <daniel@makrotopia.org>
 ---
  .../graphics/gstreamer/GStreamerCommon.cpp    | 20 +++++++
  .../graphics/gstreamer/GStreamerCommon.h      |  1 +
@@ -179,7 +177,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
          m_videoFrameInputProbe = nullptr;
          m_videoFrameOutputProbe = nullptr;
      }
-@@ -3955,10 +3957,65 @@ void MediaPlayerPrivateGStreamer::leaveH
+@@ -3981,10 +3983,65 @@ void MediaPlayerPrivateGStreamer::leaveH
      });
  }
  
@@ -247,7 +245,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
          m_videoDecoderPlatform = GstVideoDecoderPlatform::Video4Linux;
 --- a/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.h
 +++ b/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.h
-@@ -390,6 +390,8 @@ protected:
+@@ -391,6 +391,8 @@ protected:
  
      URL m_url;
      Ref<MainThreadNotifier<MainThreadNotification>> m_notifier;
@@ -256,7 +254,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
      ThreadSafeWeakPtr<MediaPlayer> m_player;
      String m_referrer;
      mutable MediaTime m_cachedPosition;
-@@ -592,6 +594,8 @@ private:
+@@ -593,6 +595,8 @@ private:
  
      void configureAudioDecoder(GstElement*);
      void configureVideoDecoder(GstElement*);
@@ -265,7 +263,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
      void configureElement(GstElement*);
      void configureParsebin(GstElement*);
      void configureUriDecodebin2(GstElement*);
-@@ -756,6 +760,9 @@ private:
+@@ -757,6 +761,9 @@ private:
      RefPtr<PadProbeHandle<MediaPlayerPrivateGStreamer>> m_videoFrameInputProbe WTF_GUARDED_BY_LOCK(m_decoderConfigurationLock);
      RefPtr<PadProbeHandle<MediaPlayerPrivateGStreamer>> m_videoFrameOutputProbe WTF_GUARDED_BY_LOCK(m_decoderConfigurationLock);
      RefPtr<PadProbeHandle<MediaPlayerPrivateGStreamer>> m_decoderOutputMemoryProbe WTF_GUARDED_BY_LOCK(m_decoderConfigurationLock);

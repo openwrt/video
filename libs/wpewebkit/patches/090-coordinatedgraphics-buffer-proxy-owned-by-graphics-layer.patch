@@ -1,4 +1,4 @@
-From c754bb7079945cf2780741db6256f76a0900af97 Mon Sep 17 00:00:00 2001
+From 8f42d5f49c0894a876269da57bf686cbc3bf0a93 Mon Sep 17 00:00:00 2001
 From: Carlos Garcia Campos <cgarcia@igalia.com>
 Date: Mon, 24 Aug 2026 04:14:29 -0700
 Subject: [PATCH] [CoordinatedGraphics] Move ownership of
@@ -83,8 +83,6 @@ Canonical link: https://commits.webkit.org/319694@main
 after restore page with media from bfcache"): its layer-attached callback
 of CoordinatedPlatformLayerBufferProxy, which this change replaces, is
 absent, and pushTextureToCompositor() keeps its bool isDuplicateSample.]
-
-Signed-off-by: Daniel Golle <daniel@makrotopia.org>
 ---
  .../platform/graphics/GraphicsLayer.cpp       |  8 ++
  .../WebCore/platform/graphics/GraphicsLayer.h |  4 +

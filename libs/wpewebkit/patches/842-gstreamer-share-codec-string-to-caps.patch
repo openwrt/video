@@ -1,4 +1,4 @@
-From 2a60ee5ee10e80027e8f64fe8a56aab8270d2672 Mon Sep 17 00:00:00 2001
+From 7d0e24dd0809b44789154746a92d8270904ed77a Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Wed, 11 Nov 2026 09:53:02 +0200
 Subject: [PATCH] [GStreamer] Share the conversion of a codec string to caps
@@ -9,8 +9,6 @@ to the four-character codes gst_codec_utils_caps_from_mime_codec()
 expects. The conversion moves to GStreamerCommon as
 capsFromMimeCodec(), so that the external CDM can map codec strings the
 same way.
-
-Signed-off-by: Daniel Golle <daniel@makrotopia.org>
 ---
  .../graphics/gstreamer/GStreamerCommon.cpp    | 25 +++++++++++++++++++
  .../graphics/gstreamer/GStreamerCommon.h      |  1 +

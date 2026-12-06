@@ -1,4 +1,4 @@
-From 8ad7df147aea3858676295c28e8be0415aa06764 Mon Sep 17 00:00:00 2001
+From ac012fa0eca2f8c8e7f599e17d78d7c3141dd5cd Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Wed, 11 Nov 2026 03:16:22 +0200
 Subject: [PATCH] [GStreamer] Let a hole-punch quirk keep playsink's converters
@@ -17,8 +17,6 @@ decoder has swapped the GL sink in, the hole-punch bin answers caps
 queries also with the GL sink's system-memory caps, the caps that move
 the bin to it. Dma-buf caps stay with the hole-punch sink, so its answer
 alone counts for them.
-
-Signed-off-by: Daniel Golle <daniel@makrotopia.org>
 ---
  .../gstreamer/MediaPlayerPrivateGStreamer.cpp | 27 ++++++++++++++++++-
  .../gstreamer/MediaPlayerPrivateGStreamer.h   |  1 +

@@ -1,4 +1,4 @@
-From c27850bc9a252991bb5b98be5f63939b64e10cd3 Mon Sep 17 00:00:00 2001
+From 6b063ac65fddf7fee23c0e1135ea3c011f792df5 Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Tue, 10 Nov 2026 11:22:47 +0200
 Subject: [PATCH] MediaError.message is empty when a fallback media engine
@@ -21,8 +21,6 @@ one.
 
 * Source/WebCore/platform/graphics/MediaPlayer.cpp:
 (WebCore::MediaPlayer::networkStateChanged):
-
-Signed-off-by: Daniel Golle <daniel@makrotopia.org>
 ---
  Source/WebCore/platform/graphics/MediaPlayer.cpp | 7 +++++--
  1 file changed, 5 insertions(+), 2 deletions(-)

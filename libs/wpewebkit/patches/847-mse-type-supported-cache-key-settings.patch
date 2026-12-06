@@ -1,4 +1,4 @@
-From 9460989561df7c3418efc92fc423a54576eb9d21 Mon Sep 17 00:00:00 2001
+From 1ddf6be8a23781abf0dc5e658521ac3be1cfabd1 Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Wed, 11 Nov 2026 10:10:48 +0200
 Subject: [PATCH] [MSE] Key the isTypeSupported() cache by the settings it
@@ -10,8 +10,6 @@ media-content-types-requiring-hardware-support and allowed media type
 settings. An answer computed under one setting is reused after the
 setting changes and by documents with other settings. The cache key now
 carries the type together with those settings.
-
-Signed-off-by: Daniel Golle <daniel@makrotopia.org>
 ---
  .../Modules/mediasource/MediaSource.cpp       | 33 +++++++++++++++++--
  1 file changed, 31 insertions(+), 2 deletions(-)

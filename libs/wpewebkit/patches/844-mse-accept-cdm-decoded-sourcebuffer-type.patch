@@ -1,4 +1,4 @@
-From 35cbad2d661d066c2d4bee84fc8001162496853e Mon Sep 17 00:00:00 2001
+From fe4f4d761161d6684c3e310dcbb1c9909805adbc Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Wed, 11 Nov 2026 09:27:14 +0200
 Subject: [PATCH] [MSE] Accept a SourceBuffer type the element's CDM decodes
@@ -17,8 +17,6 @@ encrypted video track the same way: when the CDM instance attached to
 the player claims its media type, and the protection system the demuxer
 names for the track, if any, is that instance's. isTypeSupported() keeps
 its answer, which pages use to choose formats for clear media too.
-
-Signed-off-by: Daniel Golle <daniel@makrotopia.org>
 ---
  Source/WebCore/Modules/encryptedmedia/CDM.cpp |  5 ++++
  Source/WebCore/Modules/encryptedmedia/CDM.h   |  2 ++
@@ -168,7 +166,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
      void startedWaitingForKey();
 --- a/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.cpp
 +++ b/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.cpp
-@@ -5139,6 +5139,24 @@ bool MediaPlayerPrivateGStreamer::waitin
+@@ -5165,6 +5165,24 @@ bool MediaPlayerPrivateGStreamer::waitin
  
      return m_cdmInstance->isWaitingForKey();
  }

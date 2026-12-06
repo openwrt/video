@@ -1,4 +1,4 @@
-From 4055bde9672ed7eafbee4a615b1be09f6e43e8cf Mon Sep 17 00:00:00 2001
+From 2792f41f95364dd4e487f91c4ebab07ca18bbd68 Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Wed, 11 Nov 2026 10:09:40 +0200
 Subject: [PATCH] [MediaCapabilities] Apply the hardware-support setting to
@@ -12,8 +12,6 @@ MediaSource.isTypeSupported() refuse under that setting. The setting
 now travels with the decoding configuration, and the GStreamer registry
 scanner decides each video and audio type with isContentTypeSupported(),
 the function canPlayType() and isTypeSupported() use.
-
-Signed-off-by: Daniel Golle <daniel@makrotopia.org>
 ---
  .../mediacapabilities/MediaCapabilities.cpp     |  1 +
  .../mediacapabilities/MediaConfiguration.h      |  1 +

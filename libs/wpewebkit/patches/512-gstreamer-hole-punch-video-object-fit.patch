@@ -1,4 +1,4 @@
-From 408722e53aa0a91bfa7c1f5602d96baea4156661 Mon Sep 17 00:00:00 2001
+From 50e8b4c30d36bd6fc346c5e60d6181ff76950c45 Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Sun, 8 Nov 2026 09:47:13 +0000
 Subject: [PATCH] [GStreamer] Let a hole-punch quirk place video by the page's
@@ -17,8 +17,6 @@ element. Before that, the intrinsic size is the default object size of
 300x150 or a placeholder, so the quirk keeps getting the content box,
 where the display plane fits the video by its own aspect ratio. The
 Kodi quirk asks for it.
-
-Signed-off-by: Daniel Golle <daniel@makrotopia.org>
 ---
  .../gstreamer/MediaPlayerPrivateGStreamer.cpp | 42 ++++++++++++++++++-
  .../gstreamer/MediaPlayerPrivateGStreamer.h   |  2 +
