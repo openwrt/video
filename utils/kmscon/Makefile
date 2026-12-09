@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=kmscon
 PKG_VERSION:=10.1.2
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/kmscon/kmscon/tar.gz/v$(PKG_VERSION)?
@@ -130,6 +130,8 @@ define Package/kmscon/install
 	$(INSTALL_DATA) ./files/kmscon.config $(1)/etc/config/kmscon
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/kmscon.init $(1)/etc/init.d/kmscon
+	$(INSTALL_DIR) $(1)/etc/uci-defaults
+	$(INSTALL_DATA) ./files/kmscon.defaults $(1)/etc/uci-defaults/90-kmscon
 endef
 
 define Package/kmscon-mod-gl/install

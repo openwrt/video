@@ -1,0 +1,16 @@
+. /lib/functions.sh
+
+[ "$(uci -q get kmscon.main)" = "kmscon" ] || exit 0
+uci -q get kmscon.main.hwaccel >/dev/null && exit 0
+
+case "$(board_name)" in
+dlink,dir-685)
+	# TVE200 needs the software rendering path.
+	hwaccel=0
+	;;
+*)
+	hwaccel=1
+	;;
+esac
+
+uci set "kmscon.main.hwaccel=$hwaccel"
