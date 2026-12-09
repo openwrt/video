@@ -18,7 +18,7 @@ start_service() {
 	config_get term main term xterm-256color
 	config_get font_size main font_size 14
 	config_get font_engine main font_engine
-	config_get_bool hwaccel main hwaccel 1
+	config_get_bool hwaccel main hwaccel 0
 	config_get login main login "/bin/login -p"
 	config_get seats main seats
 
