@@ -1,0 +1,42 @@
+From d2f094b17131c764bdc5332990202307aa6dc914 Mon Sep 17 00:00:00 2001
+From: Daniel Golle <daniel@makrotopia.org>
+Date: Sun, 6 Dec 2026 01:40:33 +0000
+Subject: [PATCH] [WPE] Wayland text-input-v3 state is lost when the on-screen
+ keyboard is requested Need the bug URL (OOPS!).
+
+Reviewed by NOBODY (OOPS!).
+
+To get Mutter to show its on-screen keyboard, textInputV3Enable() sends a second enable request
+after the first, followed by a bare commit. The text-input-v3 protocol says that each enable
+request resets the state of the previous set_surrounding_text, set_content_type and
+set_cursor_rectangle requests, so a compositor following it drops the state sent after the first
+enable and sees a text input with no surrounding text, no content type and no cursor rectangle.
+An on-screen keyboard then starts empty, and a password field is not treated as one.
+
+Send the state again after the second enable request.
+
+No new tests: the API tests cannot run a Wayland compositor with text input.
+
+* Source/WebKit/WPEPlatform/wpe/wayland/WPEInputMethodContextWaylandV3.cpp:
+(textInputV3Enable):
+---
+ .../wpe/wayland/WPEInputMethodContextWaylandV3.cpp           | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+--- a/Source/WebKit/WPEPlatform/wpe/wayland/WPEInputMethodContextWaylandV3.cpp
++++ b/Source/WebKit/WPEPlatform/wpe/wayland/WPEInputMethodContextWaylandV3.cpp
+@@ -374,11 +374,12 @@ static void textInputV3Enable(WPEIMConte
+     zwp_text_input_v3_enable(global->textInput);
+     textInputV3UpdateState(context, ZWP_TEXT_INPUT_V3_CHANGE_CAUSE_OTHER);
+ 
+-    // Mutter only pops up the OSK on >1 consecutive zwp_text_input_v3_enable() calls
++    // Mutter only pops up the OSK on >1 consecutive zwp_text_input_v3_enable() calls.
++    // Each enable resets the state sent before it, so the state is sent again.
+     WPEInputHints hints = wpe_input_method_context_get_input_hints(WPE_INPUT_METHOD_CONTEXT(context));
+     if (!(hints & WPE_INPUT_HINT_INHIBIT_OSK)) {
+         zwp_text_input_v3_enable(global->textInput);
+-        textInputV3CommitState(context);
++        textInputV3UpdateState(context, ZWP_TEXT_INPUT_V3_CHANGE_CAUSE_OTHER);
+     }
+ }
+ 

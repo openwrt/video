@@ -1,4 +1,4 @@
-From 5a0de60b2362c9aecc419a93286ba7c74c66a1d3 Mon Sep 17 00:00:00 2001
+From 3b02df287fa287e43ae02dd2e73af6b42102fb52 Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Tue, 10 Nov 2026 16:15:50 +0200
 Subject: [PATCH] [EME] Decode external CDM video into dma-bufs
@@ -163,8 +163,6 @@ drops frames later than its max-lateness.
 (media::CdmAdapter::AllocateFromVideoOutput):
 (media::CdmAdapter::Allocate):
 * Source/WebCore/platform/graphics/gstreamer/eme/cdm/media/cdm/cdm_adapter.h:
-
-Signed-off-by: Daniel Golle <daniel@makrotopia.org>
 ---
  .../gstreamer/eme/CDMProxyExternalCDM.cpp     |    4 +-
  .../gstreamer/eme/CDMProxyExternalCDM.h       |    4 +-

@@ -1,0 +1,143 @@
+From 8f8abee96d76bb59dfd633a27381e9e4ed0c3e58 Mon Sep 17 00:00:00 2001
+From: Daniel Golle <daniel@makrotopia.org>
+Date: Mon, 30 Nov 2026 20:28:53 +0000
+Subject: [PATCH] [WPE] Remote control OK and Select keys are Unidentified Need
+ the bug URL (OOPS!).
+
+Reviewed by NOBODY (OOPS!).
+
+Pressing OK or Select on a remote control dispatches a keydown whose key
+and code are "Unidentified" and whose keyCode is 0, so a page can tell
+neither key from the other nor react to them. Linux reports the keys as
+KEY_OK and KEY_SELECT, which xkeyboard-config maps to the keysyms XF86OK
+and XF86Select (WPE_KEY_SelectButton), and the WPE key tables have no
+entry for either.
+
+XF86Select now gives the key value "Select" and VK_SELECT, like the X11
+Select keysym. XF86OK gives "Enter", VK_RETURN and the text "\r", so it
+activates the focused element as Enter does: the UI Events key values
+specification assigns "Enter" to Android's KEYCODE_DPAD_CENTER, the OK
+key of a remote control, and Firefox maps that key the same way. The
+code attribute of both keys stays "Unidentified", as the UI Events code
+specification defines no value for them.
+
+XF86OK is an evdev range keysym, which WPEKeysyms.h and libwpe's
+keysyms.h do not define. WPE Platform takes it from libxkbcommon, which
+<wpe/wpe-platform.h> already depends on and which defines
+XKB_KEY_XF86OK since version 1.11.0. libwpe headers do not depend on
+libxkbcommon, so its key tables gain only XF86Select.
+
+* Source/WebCore/platform/libwpe/PlatformKeyboardEventLibWPE.cpp:
+(WebCore::PlatformKeyboardEvent::keyValueForWPEKeyCode):
+(WebCore::PlatformKeyboardEvent::keyIdentifierForWPEKeyCode):
+(WebCore::PlatformKeyboardEvent::windowsKeyCodeForWPEKeyCode):
+* Source/WebKit/Shared/wpe/WebKeyboardEventWPE.cpp:
+(WebKit::WebKeyboardEvent::keyValueStringForWPEKeyval):
+(WebKit::WebKeyboardEvent::keyIdentifierForWPEKeyval):
+(WebKit::WebKeyboardEvent::windowsKeyCodeForWPEKeyval):
+(WebKit::WebKeyboardEvent::singleCharacterStringForWPEKeyval):
+---
+ .../libwpe/PlatformKeyboardEventLibWPE.cpp       |  3 +++
+ Source/WebKit/Shared/wpe/WebKeyboardEventWPE.cpp | 16 ++++++++++++++++
+ 2 files changed, 19 insertions(+)
+
+--- a/Source/WebCore/platform/libwpe/PlatformKeyboardEventLibWPE.cpp
++++ b/Source/WebCore/platform/libwpe/PlatformKeyboardEventLibWPE.cpp
+@@ -170,6 +170,7 @@ String PlatformKeyboardEvent::keyValueFo
+         return "Play"_s;
+     // Props.
+     case WPE_KEY_Select:
++    case WPE_KEY_SelectButton:
+         return "Select"_s;
+     case WPE_KEY_ZoomIn:
+         return "ZoomIn"_s;
+@@ -868,6 +869,7 @@ String PlatformKeyboardEvent::keyIdentif
+     case WPE_KEY_KP_Right:
+         return "Right"_s;
+     case WPE_KEY_Select:
++    case WPE_KEY_SelectButton:
+         return "Select"_s;
+     case WPE_KEY_Up:
+     case WPE_KEY_KP_Up:
+@@ -1003,6 +1005,7 @@ int PlatformKeyboardEvent::windowsKeyCod
+     case WPE_KEY_Down:
+         return VK_DOWN; // (28) DOWN ARROW key
+     case WPE_KEY_Select:
++    case WPE_KEY_SelectButton:
+         return VK_SELECT; // (29) SELECT key
+     case WPE_KEY_Print:
+         return VK_SNAPSHOT; // (2C) PRINT SCREEN key
+--- a/Source/WebKit/Shared/wpe/WebKeyboardEventWPE.cpp
++++ b/Source/WebKit/Shared/wpe/WebKeyboardEventWPE.cpp
+@@ -33,6 +33,7 @@
+ #include <wtf/HexNumber.h>
+ #include <wtf/text/MakeString.h>
+ #include <wtf/text/StringBuilder.h>
++#include <xkbcommon/xkbcommon-keysyms.h>
+ 
+ namespace WebKit {
+ 
+@@ -86,6 +87,9 @@ String WebKeyboardEvent::keyValueStringF
+     case WPE_KEY_KP_Enter:
+     case WPE_KEY_ISO_Enter:
+     case WPE_KEY_3270_Enter:
++#if defined(XKB_KEY_XF86OK)
++    case XKB_KEY_XF86OK:
++#endif
+         return "Enter"_s;
+     case WPE_KEY_Tab:
+     case WPE_KEY_KP_Tab:
+@@ -169,6 +173,7 @@ String WebKeyboardEvent::keyValueStringF
+         return "Play"_s;
+     // Props.
+     case WPE_KEY_Select:
++    case WPE_KEY_SelectButton:
+         return "Select"_s;
+     case WPE_KEY_ZoomIn:
+         return "ZoomIn"_s;
+@@ -791,6 +796,9 @@ String WebKeyboardEvent::keyIdentifierFo
+     case WPE_KEY_ISO_Enter:
+     case WPE_KEY_KP_Enter:
+     case WPE_KEY_Return:
++#if defined(XKB_KEY_XF86OK)
++    case XKB_KEY_XF86OK:
++#endif
+         return "Enter"_s;
+     case WPE_KEY_Execute:
+         return "Execute"_s;
+@@ -867,6 +875,7 @@ String WebKeyboardEvent::keyIdentifierFo
+     case WPE_KEY_KP_Right:
+         return "Right"_s;
+     case WPE_KEY_Select:
++    case WPE_KEY_SelectButton:
+         return "Select"_s;
+     case WPE_KEY_Up:
+     case WPE_KEY_KP_Up:
+@@ -951,6 +960,9 @@ int32_t WebKeyboardEvent::windowsKeyCode
+     case WPE_KEY_ISO_Enter:
+     case WPE_KEY_KP_Enter:
+     case WPE_KEY_Return:
++#if defined(XKB_KEY_XF86OK)
++    case XKB_KEY_XF86OK:
++#endif
+         return VK_RETURN; // (0D) Return key
+ 
+         // VK_SHIFT (10) SHIFT key
+@@ -1002,6 +1014,7 @@ int32_t WebKeyboardEvent::windowsKeyCode
+     case WPE_KEY_Down:
+         return VK_DOWN; // (28) DOWN ARROW key
+     case WPE_KEY_Select:
++    case WPE_KEY_SelectButton:
+         return VK_SELECT; // (29) SELECT key
+     case WPE_KEY_Print:
+         return VK_SNAPSHOT; // (2C) PRINT SCREEN key
+@@ -1309,6 +1322,9 @@ String WebKeyboardEvent::singleCharacter
+     case WPE_KEY_ISO_Enter:
+     case WPE_KEY_KP_Enter:
+     case WPE_KEY_Return:
++#if defined(XKB_KEY_XF86OK)
++    case XKB_KEY_XF86OK:
++#endif
+         return String("\r"_s);
+     case WPE_KEY_BackSpace:
+         return String("\x8"_s);

@@ -1,4 +1,4 @@
-From 1d2fb9547172eefd8a2b9da311f02ee656b22e97 Mon Sep 17 00:00:00 2001
+From 6302df37f47eef3e5c01dda7454a8abecdbd5b99 Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Mon, 9 Nov 2026 02:22:00 +0000
 Subject: [PATCH] [EME] Keep the encrypted media API on YouTube with the
@@ -17,8 +17,6 @@ plays Widevine content, so builds with it keep the API on youtube.com.
 
 * Source/WebCore/page/Quirks.cpp:
 (WebCore::Quirks::hasBrokenEncryptedMediaAPISupportQuirk const):
-
-Signed-off-by: Daniel Golle <daniel@makrotopia.org>
 ---
  Source/WebCore/page/Quirks.cpp | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)

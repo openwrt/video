@@ -1,4 +1,4 @@
-From b3faf029dfb1886048af7f76e21c36307b7aae82 Mon Sep 17 00:00:00 2001
+From 41cc2deb39a2025d50487ec49452f4f2c874024c Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Tue, 10 Nov 2026 16:16:09 +0200
 Subject: [PATCH] [WPE] Let the web process allocate from dma-heaps for an
@@ -18,8 +18,6 @@ with the external CDM.
 
 * Source/WebKit/UIProcess/Launcher/glib/BubblewrapLauncher.cpp:
 (WebKit::bindExternalCDM):
-
-Signed-off-by: Daniel Golle <daniel@makrotopia.org>
 ---
  Source/WebKit/UIProcess/Launcher/glib/BubblewrapLauncher.cpp | 3 +++
  1 file changed, 3 insertions(+)

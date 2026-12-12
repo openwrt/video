@@ -1,4 +1,4 @@
-From e60270ba142ec43f1c2be58898b9b9201c66b495 Mon Sep 17 00:00:00 2001
+From c1f22ec5b3d996f22962b33f153573a032d9a883 Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Sun, 25 Oct 2026 13:00:15 +0200
 Subject: [PATCH] [EME] Add Widevine to the external CDM backend
@@ -176,8 +176,6 @@ ClearKey is unchanged and the feature stays behind ENABLE_EXTERNAL_CDM.
 * Source/WebKit/UIProcess/Launcher/glib/BubblewrapLauncher.cpp:
 (WebKit::bindExternalCDM):
 (WebKit::bubblewrapSpawn):
-
-Signed-off-by: Daniel Golle <daniel@makrotopia.org>
 ---
  Source/WebCore/platform/GStreamer.cmake       |   25 +
  Source/WebCore/platform/SourcesGStreamer.txt  |    5 +-
