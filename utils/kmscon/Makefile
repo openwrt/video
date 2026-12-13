@@ -101,6 +101,31 @@ define Package/kmscon-mod-gl/description
   installing on a system that carries Mesa anyway.
 endef
 
+define Package/kmscon-mod-gl/postinst
+#!/bin/sh
+mkdir -p "$${IPKG_INSTROOT}/etc/uci-defaults" || exit 1
+cat > "$${IPKG_INSTROOT}/etc/uci-defaults/90-kmscon-mod-gl" <<'EOF' || exit 1
+uci set kmscon.main.hwaccel='1' && uci commit kmscon
+EOF
+
+if [ -z "$${IPKG_INSTROOT}" ]; then
+	( . /etc/uci-defaults/90-kmscon-mod-gl ) || exit 1
+	rm -f /etc/uci-defaults/90-kmscon-mod-gl
+	/etc/init.d/kmscon running && /etc/init.d/kmscon reload
+fi
+exit 0
+endef
+
+define Package/kmscon-mod-gl/prerm
+#!/bin/sh
+rm -f "$${IPKG_INSTROOT}/etc/uci-defaults/90-kmscon-mod-gl"
+if [ -z "$${IPKG_INSTROOT}" ] && uci -q get kmscon.main >/dev/null; then
+	uci set kmscon.main.hwaccel='0' && uci commit kmscon || exit 1
+	/etc/init.d/kmscon running && /etc/init.d/kmscon reload
+fi
+exit 0
+endef
+
 define Package/kmscon-mod-unifont
   SECTION:=utils
   CATEGORY:=Utilities
