@@ -50,7 +50,6 @@ TARGET_CPPFLAGS+=-Wno-format -Wno-format-security
 
 MESON_USE_STAGING_PYTHON:=1
 
-include $(TOPDIR)/feeds/packages/lang/rust/rust-values.mk
 include $(INCLUDE_DIR)/package.mk
 include $(INCLUDE_DIR)/host-build.mk
 include $(TOPDIR)/feeds/packages/lang/python/python3-host.mk
@@ -416,7 +415,7 @@ endef
 define Package/libvulkan-nouveau
 $(call Package/mesa/Default)
   TITLE+= nouveau Vulkan driver for nVidia GPUs
-  DEPENDS+=accel-support $(RUST_ARCH_DEPENDS) @MESA_USE_LLVM @BROKEN
+  DEPENDS+=accel-support @USE_RUST_TOOLCHAIN @MESA_USE_LLVM @BROKEN
   VARIANT:=vulkan
 # needs rust-bindgen which currently can't be built
 endef
