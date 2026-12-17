@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=llvm-project
 PKG_VERSION:=23.1.6
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).src.tar.xz
 PKG_SOURCE_URL:=https://github.com/llvm/llvm-project/releases/download/llvmorg-$(PKG_VERSION)
@@ -13,6 +13,13 @@ SPIRV_LLVM_TRANSLATOR_VERSION:=23.1.3
 SPIRV_LLVM_TRANSLATOR_FILE:=SPIRV-LLVM-Translator-$(SPIRV_LLVM_TRANSLATOR_VERSION).tar.gz
 SPIRV_LLVM_TRANSLATOR_URL:=https://codeload.github.com/KhronosGroup/SPIRV-LLVM-Translator/tar.gz/v$(SPIRV_LLVM_TRANSLATOR_VERSION)?
 SPIRV_LLVM_TRANSLATOR_HASH:=9ed57de3f31c575c836bef8f05ce5dfa98a8d80e64d948a02aac83c2e124f842
+
+# The libclc release mesa's CI pins, carrying the fixes rusticl relies on.
+MESA_LIBCLC_VERSION:=22.1.8.3
+MESA_LIBCLC_FILE:=mesa-libclc-$(MESA_LIBCLC_VERSION).tar.zst
+MESA_LIBCLC_URL:=https://gitlab.freedesktop.org/karolherbst/mesa-libclc.git
+MESA_LIBCLC_SOURCE_VERSION:=87f66007242ff10e9e84bf32be84f9057f6abc75
+MESA_LIBCLC_HASH:=8fef24c7518e76575e177060afba0f696f6afbb6c0255b9396ee7cdecb1975bf
 
 HOST_BUILD_DIR:=$(BUILD_DIR_HOST)/llvm-mesa/$(PKG_NAME)-$(PKG_VERSION).src
 PKG_BUILD_DIR:=$(BUILD_DIR)/llvm-mesa/$(PKG_NAME)-$(PKG_VERSION).src
@@ -33,6 +40,15 @@ define Download/spirv-llvm-translator
   FILE:=$(SPIRV_LLVM_TRANSLATOR_FILE)
   URL:=$(SPIRV_LLVM_TRANSLATOR_URL)
   HASH:=$(SPIRV_LLVM_TRANSLATOR_HASH)
+endef
+
+define Download/mesa-libclc
+  FILE:=$(MESA_LIBCLC_FILE)
+  PROTO:=git
+  URL:=$(MESA_LIBCLC_URL)
+  SOURCE_VERSION:=$(MESA_LIBCLC_SOURCE_VERSION)
+  MIRROR_HASH:=$(MESA_LIBCLC_HASH)
+  SUBDIR:=mesa-libclc-$(MESA_LIBCLC_VERSION)
 endef
 
 ifneq ($(HOST_OS),Linux)
@@ -216,6 +232,25 @@ endef
 define Host/Prepare
 	$(call Host/Prepare/Default)
 	$(STAGING_DIR_HOST)/bin/libdeflate-gzip -dc $(DL_DIR)/$(SPIRV_LLVM_TRANSLATOR_FILE) | $(TAR) -C $(HOST_BUILD_DIR)/llvm/projects $(TAR_OPTIONS)
+	mkdir -p $(HOST_BUILD_DIR)/mesa-libclc
+	zstdcat $(DL_DIR)/$(MESA_LIBCLC_FILE) | \
+		$(TAR) -C $(HOST_BUILD_DIR)/mesa-libclc $(TAR_OPTIONS) --strip-components=1
+endef
+
+define Host/Install/libclc
+	cmake -S $(HOST_BUILD_DIR)/mesa-libclc -B $(HOST_BUILD_DIR)/build-mesa-libclc \
+		--no-warn-unused-cli \
+		-DCMAKE_GENERATOR=Ninja \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_C_COMPILER="$(CMAKE_HOST_C_COMPILER)" \
+		-DCMAKE_CXX_COMPILER="$(CMAKE_HOST_CXX_COMPILER)" \
+		-DCMAKE_CLC_COMPILER=$(CMAKE_HOST_INSTALL_PREFIX)/bin/clang \
+		-DCMAKE_AR=$(CMAKE_HOST_INSTALL_PREFIX)/bin/llvm-ar \
+		-DCMAKE_RANLIB=$(CMAKE_HOST_INSTALL_PREFIX)/bin/llvm-ranlib \
+		-DCMAKE_INSTALL_PREFIX=$(CMAKE_HOST_INSTALL_PREFIX) \
+		-DLLVM_DIR=$(CMAKE_HOST_INSTALL_PREFIX)/lib/cmake/llvm \
+		-DLIBCLC_TARGETS_TO_BUILD="spirv-mesa3d-;spirv64-mesa3d-"
+	+$(NINJA) -C $(HOST_BUILD_DIR)/build-mesa-libclc install
 endef
 
 define Host/Install
@@ -229,6 +264,7 @@ define Host/Install
 		; do \
 		$(INSTALL_BIN) $(HOST_BUILD_DIR)/build/bin/$$$${file} $(CMAKE_HOST_INSTALL_PREFIX)/bin ; \
 	done
+	$(Host/Install/libclc)
 	ln -s $(LLVM_MESA_PREFIX) $(STAGING_DIR_HOST)/llvm-mesa
 	STRIP_KMOD= PATCHELF= STRIP=strip $(SCRIPT_DIR)/rstrip.sh $(STAGING_DIR_HOST)/llvm-mesa
 	echo "$(PKG_VERSION)" > $(CMAKE_HOST_INSTALL_PREFIX)/.llvm-version
@@ -240,6 +276,16 @@ endef
 define Host/Uninstall
 	rm -rf $(STAGING_DIR_HOST)/llvm-mesa*
 	rm -f $(STAGING_DIR_HOSTPKG)/lib/pkgconfig/LLVMSPIRVLib.pc
+endef
+
+define Build/InstallDev
+	$(call Build/InstallDev/cmake,$(1))
+	$(INSTALL_DIR) $(1)/usr/share $(1)/usr/lib/pkgconfig
+	$(CP) $(STAGING_DIR_HOST)/llvm-mesa/share/mesa-clc $(1)/usr/share
+	$(INSTALL_DATA) $(STAGING_DIR_HOST)/llvm-mesa/share/pkgconfig/mesa-libclc.pc \
+		$(1)/usr/lib/pkgconfig
+	$(SED) 's,^libexecdir=.*,prefix=/usr\nlibexecdir=$$$${prefix}/share/mesa-clc,' \
+		$(1)/usr/lib/pkgconfig/mesa-libclc.pc
 endef
 
 define Build/Prepare
@@ -268,6 +314,7 @@ define Package/libremarks/install
 endef
 
 $(eval $(call Download,spirv-llvm-translator))
+$(eval $(call Download,mesa-libclc))
 $(eval $(call BuildPackage,llvm))
 $(eval $(call BuildPackage,libclang))
 $(eval $(call BuildPackage,libclang-cpp))
