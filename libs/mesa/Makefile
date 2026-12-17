@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=mesa
 PKG_VERSION:=26.3.1
-PKG_RELEASE:=3
+PKG_RELEASE:=4
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.xz
 PKG_SOURCE_URL:=https://archive.mesa3d.org/
@@ -114,7 +114,7 @@ endef
 define Package/libmesa-amd
 $(call Package/libmesa/Default,$(1))
   TITLE+= (AMD)
-  DEPENDS+=accel-support +libdrm-amdgpu +libdrm-radeon +libelf \
+  DEPENDS+=accel-support +libdrm-amdgpu +libelf \
 	   @(MESA_USE_LLVM||!(i386||i686||x86_64))
   VARIANT:=amd
 endef
@@ -181,7 +181,7 @@ endef
 
 define Package/libmesa-etnaviv
 $(call Package/libmesa/Default,$(1))
-  DEPENDS+=accel-support +libdrm-etnaviv @(aarch64||arm||mips||mips64||mipsel||mips64el||riscv64)
+  DEPENDS+=accel-support @(aarch64||arm||mips||mips64||mipsel||mips64el||riscv64)
   TITLE+= (Vivante)
   VARIANT:=etnaviv
 endef
@@ -484,7 +484,7 @@ endef
 define Package/libteflon-etnaviv
 $(call Package/mesa/Default)
   TITLE+= TFLite delegate for VeriSilicon NPU (etnaviv)
-  DEPENDS+=+libdrm-etnaviv +libexpat +libzstd +zlib @aarch64
+  DEPENDS+=+libdrm +libexpat +libzstd +zlib @aarch64
   VARIANT:=teflon-etnaviv
 endef
 
