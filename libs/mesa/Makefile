@@ -2,11 +2,16 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=mesa
 PKG_VERSION:=26.3.1
-PKG_RELEASE:=5
+PKG_RELEASE:=6
 
-PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.xz
-PKG_SOURCE_URL:=https://archive.mesa3d.org/
-PKG_HASH:=4e4e438eac7b840a9383988cbb7c08dad8041da544b9319fc26d319fa7348961
+PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION)-vendor.tar.zst
+PKG_SOURCE_URL:=@OPENWRT
+PKG_SOURCE_PROTO:=meson-vendor-wraps
+PKG_VENDOR_FILE:=$(PKG_NAME)-$(PKG_VERSION).tar.xz
+PKG_VENDOR_URL:=https://archive.mesa3d.org/
+PKG_VENDOR_HASH:=4e4e438eac7b840a9383988cbb7c08dad8041da544b9319fc26d319fa7348961
+PKG_VENDOR_WRAPS:=*-rs
+PKG_HASH:=b9dd1698609cea943554030b5111c3fa5c06d884092f134d6dca8f17863096e6
 
 PKG_MAINTAINER:=Daniel Golle <daniel@makrotopia.org>
 PKG_LICENSE:=BSD-3-Clause
@@ -17,11 +22,12 @@ MESA_PYTHON_BUILD_DEPENDS:=python3/host python-mako/host python-packaging/host \
 			   python-pycparser/host python-yaml/host
 
 PKG_BUILD_DEPENDS:=$(MESA_PYTHON_BUILD_DEPENDS) glslang/host libglvnd libva vulkan-headers \
-		   MESA_TARGET_LLVM:llvm MESA_USE_LLVM:mesa/host
+		   MESA_TARGET_LLVM:llvm MESA_USE_LLVM:mesa/host MESA_RUST:libstd-rust
 
 HOST_BUILD_DEPENDS:=$(MESA_PYTHON_BUILD_DEPENDS) spirv-tools/host MESA_USE_LLVM:llvm
 
 PKG_CONFIG_DEPENDS:= \
+	CONFIG_MESA_RUST \
 	CONFIG_PACKAGE_libmesa-amd \
 	CONFIG_PACKAGE_libmesa-intel \
 	CONFIG_PACKAGE_libmesa-tegra \
@@ -44,7 +50,15 @@ PKG_CONFIG_DEPENDS:= \
 	CONFIG_PACKAGE_libvulkan-radeon \
 	CONFIG_PACKAGE_libvulkan-virtio \
 	CONFIG_PACKAGE_libteflon-rocket \
-	CONFIG_PACKAGE_libteflon-etnaviv
+	CONFIG_PACKAGE_libteflon-etnaviv \
+	CONFIG_PACKAGE_librusticl-amd \
+	CONFIG_PACKAGE_librusticl-intel \
+	CONFIG_PACKAGE_librusticl-nouveau \
+	CONFIG_PACKAGE_librusticl-tegra \
+	CONFIG_PACKAGE_librusticl-panfrost \
+	CONFIG_PACKAGE_librusticl-broadcom \
+	CONFIG_PACKAGE_librusticl-llvmpipe \
+	CONFIG_PACKAGE_librusticl-zink
 
 TARGET_CPPFLAGS+=-Wno-format -Wno-format-security
 
@@ -54,6 +68,10 @@ include $(INCLUDE_DIR)/package.mk
 include $(INCLUDE_DIR)/host-build.mk
 include $(TOPDIR)/feeds/packages/lang/python/python3-host.mk
 include $(INCLUDE_DIR)/meson.mk
+# after meson.mk, so that only MESA_RUST adds the Rust build dependencies
+include $(INCLUDE_DIR)/rust-values.mk
+
+PKG_CONFIG_DEPENDS += $(if $(CONFIG_MESA_RUST),$(RUST_PKG_CONFIG_DEPENDS))
 
 MESON_HOST_VARS += PYTHONPATH="$(HOST_PYTHON3PATH)"
 MESON_VARS += PYTHONPATH="$(HOST_PYTHON3PATH)"
@@ -96,6 +114,23 @@ config MESA_TARGET_LLVM
 	depends on MESA_USE_LLVM
 	default y if PACKAGE_libmesa-intel || PACKAGE_libmesa-llvmpipe || PACKAGE_libvulkan-lvp
 	default y if PACKAGE_libmesa-amd && (i386 || i686 || x86_64)
+	default y if PACKAGE_librusticl-amd || PACKAGE_librusticl-intel
+	default y if PACKAGE_librusticl-nouveau || PACKAGE_librusticl-tegra
+	default y if PACKAGE_librusticl-panfrost || PACKAGE_librusticl-broadcom
+	default y if PACKAGE_librusticl-llvmpipe || PACKAGE_librusticl-zink
+
+config MESA_RUST
+	bool "Build the Rust components of MESA"
+	depends on USE_RUST_TOOLCHAIN && MESA_USE_LLVM
+	select BUILD_BINDGEN
+	select USE_CBINDGEN
+	default y if BUILDBOT || USE_LLVM_HOST || USE_LLVM_PREBUILT
+	help
+	  Build NVK (libvulkan-nouveau), the rusticl OpenCL drivers
+	  (librusticl-*) and the Kraid shader compiler of panfrost, which
+	  PAN_USE_KRAID enables. They need bindgen, which needs libclang:
+	  without a host or prebuilt LLVM toolchain, LLVM is built from
+	  source for it.
 endef
 
 # Every variant builds these files identically, so any of them packs them.
@@ -468,9 +503,9 @@ endef
 define Package/libvulkan-nouveau
 $(call Package/mesa/Default)
   TITLE+= nouveau Vulkan driver for nVidia GPUs
-  DEPENDS+=accel-support +libmesa-common @USE_RUST_TOOLCHAIN @MESA_USE_LLVM @BROKEN
+  DEPENDS+=accel-support +libdisplay-info +libdrm +libelf +libexpat +libmesa-common +libstdcpp +libudev +libwayland +libzstd +zlib \
+	   @MESA_RUST $(RUST_ARCH_DEPENDS)
   VARIANT:=vulkan
-# needs rust-bindgen which currently can't be built
 endef
 
 define Package/libvulkan-nouveau/description
@@ -580,6 +615,129 @@ $(call Package/mesa-va/Default)
   VARIANT:=virgl
 endef
 
+define Package/librusticl/Default
+$(call Package/mesa/Default)
+  DEPENDS+=+libstdcpp +libdrm +libexpat +libzstd +zlib +opencl-icd-loader \
+	   +libmesa-common @MESA_RUST $(RUST_ARCH_DEPENDS)
+  PROVIDES:=librusticl
+  TITLE+= rusticl OpenCL
+endef
+
+define Package/librusticl/Default/description
+  Rusticl is an OpenCL implementation on top of the Gallium drivers of
+  Mesa. It is registered with the OpenCL ICD loader.
+endef
+
+define Package/librusticl-amd
+$(call Package/librusticl/Default,$(1))
+  TITLE+= (AMD)
+  DEPENDS+=accel-support +libdrm-amdgpu +libelf
+  VARIANT:=amd
+endef
+
+define Package/librusticl-amd/description
+  $(call Package/librusticl/Default/description)
+
+  This build contains the RadeonSI and R600 drivers. They are enabled with
+  RUSTICL_ENABLE=radeonsi or RUSTICL_ENABLE=r600.
+endef
+
+define Package/librusticl-intel
+$(call Package/librusticl/Default,$(1))
+  TITLE+= (Intel)
+  DEPENDS+=accel-support @(i386||i686||x86_64)
+  VARIANT:=intel
+endef
+
+define Package/librusticl-intel/description
+  $(call Package/librusticl/Default/description)
+
+  This build contains the Iris driver. It is enabled with
+  RUSTICL_ENABLE=iris.
+endef
+
+define Package/librusticl-nouveau
+$(call Package/librusticl/Default,$(1))
+  TITLE+= (NVIDIA)
+  DEPENDS+=accel-support
+  VARIANT:=nouveau
+endef
+
+define Package/librusticl-nouveau/description
+  $(call Package/librusticl/Default/description)
+
+  This build contains the Nouveau driver. It is enabled with
+  RUSTICL_ENABLE=nouveau.
+endef
+
+define Package/librusticl-tegra
+$(call Package/librusticl/Default,$(1))
+  TITLE+= (NVIDIA Tegra)
+  DEPENDS+=accel-support @(aarch64||arm)
+  VARIANT:=tegra
+endef
+
+define Package/librusticl-tegra/description
+  $(call Package/librusticl/Default/description)
+
+  This build contains the Nouveau driver for the GPUs of the Tegra SoC
+  family. It is enabled with RUSTICL_ENABLE=nouveau.
+endef
+
+define Package/librusticl-panfrost
+$(call Package/librusticl/Default,$(1))
+  TITLE+= (ARM Mali Midgard and later)
+  DEPENDS+=accel-support @(aarch64||arm)
+  VARIANT:=panfrost
+endef
+
+define Package/librusticl-panfrost/description
+  $(call Package/librusticl/Default/description)
+
+  This build contains the Panfrost driver, which is enabled by default.
+endef
+
+define Package/librusticl-broadcom
+$(call Package/librusticl/Default,$(1))
+  TITLE+= (Broadcom)
+  DEPENDS+=accel-support @(aarch64||arm) @HAS_FPU
+  VARIANT:=broadcom
+endef
+
+define Package/librusticl-broadcom/description
+  $(call Package/librusticl/Default/description)
+
+  This build contains the V3D driver of the Raspberry Pi 4 and 5. It is
+  enabled with RUSTICL_ENABLE=v3d.
+endef
+
+define Package/librusticl-llvmpipe
+$(call Package/librusticl/Default,$(1))
+  TITLE+= (LLVMpipe)
+  VARIANT:=llvmpipe
+endef
+
+define Package/librusticl-llvmpipe/description
+  $(call Package/librusticl/Default/description)
+
+  This build contains the LLVMpipe software rasterizer, which runs OpenCL
+  kernels on the CPU. It is enabled with RUSTICL_ENABLE=llvmpipe.
+endef
+
+define Package/librusticl-zink
+$(call Package/librusticl/Default,$(1))
+  TITLE+= (Zink via Vulkan)
+  DEPENDS+=accel-support +vulkan-loader
+  VARIANT:=vulkan
+endef
+
+define Package/librusticl-zink/description
+  $(call Package/librusticl/Default/description)
+
+  This build contains the Zink driver, which runs OpenCL on top of a
+  Vulkan driver. It is enabled with RUSTICL_ENABLE=zink.
+endef
+
 ifneq ($(CONFIG_PACKAGE_libvulkan-broadcom),)
   VULKAN_DRIVERS+=broadcom
 endif
@@ -650,6 +808,18 @@ endif
 MESA_LLVM_VARIANTS:=intel llvmpipe $(if $(filter i386 i686 x86_64,$(ARCH)),amd)
 MESA_VARIANT_LLVM:=$(if $(CONFIG_MESA_USE_LLVM),$(filter $(MESA_LLVM_VARIANTS),$(BUILD_VARIANT)))
 
+MESA_RUSTICL_VARIANTS:= \
+	$(if $(CONFIG_PACKAGE_librusticl-amd),amd) \
+	$(if $(CONFIG_PACKAGE_librusticl-intel),intel) \
+	$(if $(CONFIG_PACKAGE_librusticl-nouveau),nouveau) \
+	$(if $(CONFIG_PACKAGE_librusticl-tegra),tegra) \
+	$(if $(CONFIG_PACKAGE_librusticl-panfrost),panfrost) \
+	$(if $(CONFIG_PACKAGE_librusticl-broadcom),broadcom) \
+	$(if $(CONFIG_PACKAGE_librusticl-llvmpipe),llvmpipe) \
+	$(if $(CONFIG_PACKAGE_librusticl-zink),vulkan)
+MESA_VARIANT_RUSTICL:=$(filter $(MESA_RUSTICL_VARIANTS),$(BUILD_VARIANT))
+MESA_VARIANT_TARGET_LLVM:=$(MESA_VARIANT_LLVM)$(MESA_VARIANT_RUSTICL)
+
 MESA_VENDOR:=$(patsubst teflon-%,%,$(subst vulkan,zink,$(BUILD_VARIANT)))
 MESA_LIBDIR:=/usr/lib/libmesa-$(MESA_VENDOR)
 MESA_VENDOR_CLASS:=$(if $(filter llvmpipe softpipe,$(MESA_VENDOR)),SW,$(if $(filter zink,$(MESA_VENDOR)),ZINK,HW))
@@ -680,8 +850,11 @@ MESON_ARGS += \
 	-Dlibunwind=disabled \
 	-Dvalgrind=disabled \
 	-Dtools= \
-	-Dllvm=$(if $(MESA_VARIANT_LLVM),en,dis)abled \
+	-Dllvm=$(if $(MESA_VARIANT_TARGET_LLVM),en,dis)abled \
+	-Dshared-llvm=disabled \
 	-Ddraw-use-llvm=$(if $(MESA_VARIANT_LLVM),true,false) \
+	-Dgallium-rusticl=$(if $(MESA_VARIANT_RUSTICL),true,false) \
+	-Dpanfrost-rust=$(if $(CONFIG_MESA_RUST),true,false) \
 	-Dmesa-clc=$(if $(CONFIG_MESA_USE_LLVM),system,auto) \
 	-Dprecomp-compiler=system \
 	-Dlegacy-wayland=bind-wayland-display
@@ -767,6 +940,10 @@ MESON_ARGS += \
 	-Dvulkan-drivers=
 endif
 
+ifneq ($(MESA_VARIANT_RUSTICL),)
+MESON_ARGS += -Dstatic-libclc=all
+endif
+
 ifneq ($(CONFIG_BUILD_PATENTED),)
 MESON_ARGS += -Dvideo-codecs=all
 else
@@ -807,7 +984,7 @@ define Host/Configure
 endef
 
 
-ifneq ($(MESA_VARIANT_LLVM),)
+ifneq ($(MESA_VARIANT_TARGET_LLVM),)
 define Build/Configure/LLVMMesa
 	$(INSTALL_DIR) $(PKG_BUILD_DIR)/subprojects/llvm
 	$(LN) $(STAGING_DIR)/usr/bin $(PKG_BUILD_DIR)/subprojects/llvm
@@ -824,6 +1001,10 @@ define Build/Configure/LLVMMesa
 		echo -n "$$$${next_comma}'$$$${lib}'" ; \
 		next_comma=', ' ; \
 	done ) ; $(SED) "s%@LLVM_LIBS@%$$$${LLVM_LIBS}%" $(PKG_BUILD_DIR)/subprojects/llvm/meson.build
+	$(INSTALL_DATA) \
+		$(STAGING_DIR)/usr/lib/clang/*/include/opencl-c.h \
+		$(STAGING_DIR)/usr/lib/clang/*/include/opencl-c-base.h \
+		$(PKG_BUILD_DIR)/src/compiler/clc
 endef
 else
 define Build/Configure/LLVMMesa
@@ -984,6 +1165,22 @@ define Package/libteflon/install
 	$(CP) $(PKG_INSTALL_DIR)/usr/lib/libteflon.so $(1)$(MESA_LIBDIR)
 endef
 
+define Package/librusticl/install
+	$(INSTALL_DIR) $(1)$(MESA_LIBDIR) $(1)/etc/OpenCL/vendors
+	$(CP) $(PKG_INSTALL_DIR)/usr/lib/libRusticlOpenCL.so.* $(1)$(MESA_LIBDIR)
+	sed 's,^,$(MESA_LIBDIR)/,' $(PKG_INSTALL_DIR)/etc/OpenCL/vendors/rusticl.icd \
+		> $(1)/etc/OpenCL/vendors/rusticl_$(MESA_VENDOR).icd
+endef
+
+Package/librusticl-amd/install = $(Package/librusticl/install)
+Package/librusticl-intel/install = $(Package/librusticl/install)
+Package/librusticl-nouveau/install = $(Package/librusticl/install)
+Package/librusticl-tegra/install = $(Package/librusticl/install)
+Package/librusticl-panfrost/install = $(Package/librusticl/install)
+Package/librusticl-broadcom/install = $(Package/librusticl/install)
+Package/librusticl-llvmpipe/install = $(Package/librusticl/install)
+Package/librusticl-zink/install = $(Package/librusticl/install)
+
 Package/libteflon-rocket/install = $(Package/libteflon/install)
 Package/libteflon-etnaviv/install = $(Package/libteflon/install)
 
@@ -1030,4 +1227,12 @@ $(eval $(call BuildPackage,libvulkan-radeon))
 $(eval $(call BuildPackage,libvulkan-virtio))
 $(eval $(call BuildPackage,libteflon-rocket))
 $(eval $(call BuildPackage,libteflon-etnaviv))
+$(eval $(call BuildPackage,librusticl-amd))
+$(eval $(call BuildPackage,librusticl-intel))
+$(eval $(call BuildPackage,librusticl-nouveau))
+$(eval $(call BuildPackage,librusticl-tegra))
+$(eval $(call BuildPackage,librusticl-panfrost))
+$(eval $(call BuildPackage,librusticl-broadcom))
+$(eval $(call BuildPackage,librusticl-llvmpipe))
+$(eval $(call BuildPackage,librusticl-zink))
 $(eval $(call HostBuild))
