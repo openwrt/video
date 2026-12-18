@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Daniel Golle <daniel@makrotopia.org>
+Date: Fri, 18 Dec 2026 18:52:14 +0200
+Subject: [PATCH 1/2] gallium: name libgallium after the glvnd vendor
+
+The EGL library of a glvnd vendor and the dri GBM backend link
+libgallium by its name. The dynamic loader resolves that name to a
+library already loaded under it, so with builds for different drivers
+installed as separate glvnd vendors, the second vendor in a process
+would run on the libgallium of the first.
+
+Append the glvnd vendor name to the name of libgallium when it is not
+the default "mesa", so that each build links its own.
+
+Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+---
+ meson.build                         | 4 ++++
+ src/gallium/targets/dri/meson.build | 4 ++--
+ 2 files changed, 6 insertions(+), 2 deletions(-)
+
+--- a/meson.build
++++ b/meson.build
+@@ -690,6 +690,10 @@ dep_glvnd = dependency('libglvnd', versi
+ with_glvnd = dep_glvnd.found()
+ pre_args += '-DUSE_LIBGLVND=@0@'.format(with_glvnd.to_int())
+ glvnd_vendor_name = get_option('glvnd-vendor-name')
++glvnd_vendor_suffix = ''
++if with_glvnd and glvnd_vendor_name != 'mesa'
++  glvnd_vendor_suffix = '_' + glvnd_vendor_name
++endif
+ 
+ if with_vulkan_icd_dir == ''
+   with_vulkan_icd_dir = join_paths(get_option('datadir'), 'vulkan/icd.d')
+--- a/src/gallium/targets/dri/meson.build
++++ b/src/gallium/targets/dri/meson.build
+@@ -34,9 +34,9 @@ if with_ld_dynamic_list
+ endif
+ 
+ if get_option('unversion-libgallium') or with_platform_android
+-  libgallium_name = 'gallium_dri'
++  libgallium_name = 'gallium_dri' + glvnd_vendor_suffix
+ else
+-  libgallium_name = 'gallium-@0@'.format(meson.project_version())
++  libgallium_name = 'gallium-@0@@1@'.format(meson.project_version(), glvnd_vendor_suffix)
+ endif
+ 
+ libgallium_dri = shared_library(

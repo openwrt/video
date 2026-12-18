@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Daniel Golle <daniel@makrotopia.org>
+Date: Fri, 18 Dec 2026 18:52:14 +0200
+Subject: [PATCH 2/2] egl: leave GBM devices of other builds to their EGL
+ vendor
+
+libglvnd gives a GBM display to the first EGL vendor that returns one
+for it. mesa takes every GBM device and checks only at eglInitialize
+that its backend is named "drm", which the dri backend of every build
+of mesa reports. With builds for different drivers installed side by
+side as glvnd vendors, a vendor would use a GBM device made by the
+libgallium of another build.
+
+Name the GBM device of the dri backend "drm_<vendor>" after the glvnd
+vendor of the build when that is not the default "mesa", and decline a
+GBM device of another name in eglGetPlatformDisplay, so that libglvnd
+asks the next vendor.
+
+Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+---
+ meson.build                         | 1 +
+ src/egl/drivers/dri2/platform_drm.c | 2 +-
+ src/egl/main/egldisplay.c           | 7 +++++++
+ src/gbm/backends/dri/gbm_dri.c      | 2 +-
+ 4 files changed, 10 insertions(+), 2 deletions(-)
+
+--- a/meson.build
++++ b/meson.build
+@@ -694,6 +694,7 @@ glvnd_vendor_suffix = ''
+ if with_glvnd and glvnd_vendor_name != 'mesa'
+   glvnd_vendor_suffix = '_' + glvnd_vendor_name
+ endif
++pre_args += '-DGBM_DRI_DEVICE_NAME="drm@0@"'.format(glvnd_vendor_suffix)
+ 
+ if with_vulkan_icd_dir == ''
+   with_vulkan_icd_dir = join_paths(get_option('datadir'), 'vulkan/icd.d')
+--- a/src/egl/drivers/dri2/platform_drm.c
++++ b/src/egl/drivers/dri2/platform_drm.c
+@@ -683,7 +683,7 @@ dri2_initialize_drm(_EGLDisplay *disp)
+       }
+    }
+ 
+-   if (strcmp(gbm_device_get_backend_name(gbm), "drm") != 0) {
++   if (strcmp(gbm_device_get_backend_name(gbm), GBM_DRI_DEVICE_NAME) != 0) {
+       err = "DRI2: gbm device using incorrect/incompatible backend";
+       goto cleanup;
+    }
+--- a/src/egl/main/egldisplay.c
++++ b/src/egl/main/egldisplay.c
+@@ -586,6 +586,13 @@ _eglGetGbmDisplay(struct gbm_device *nat
+    _EGLDisplay *dpy;
+    _EGLDevice *dev = NULL;
+ 
++   /* With glvnd, the EGL vendor of another build takes this device. */
++   if (native_display &&
++       strcmp(gbm_device_get_backend_name(native_display), GBM_DRI_DEVICE_NAME)) {
++      _eglError(EGL_BAD_PARAMETER, "eglGetPlatformDisplay");
++      return NULL;
++   }
++
+    /* This platform recognizes only EXT_explicit_device */
+    if (attrib_list) {
+       for (int i = 0; attrib_list[i] != EGL_NONE; i += 2) {
+--- a/src/gbm/backends/dri/gbm_dri.c
++++ b/src/gbm/backends/dri/gbm_dri.c
+@@ -1224,7 +1224,7 @@ dri_device_create(int fd, uint32_t gbm_b
+    dri->base.v0.surface_create = gbm_dri_surface_create;
+    dri->base.v0.surface_destroy = gbm_dri_surface_destroy;
+ 
+-   dri->base.v0.name = "drm";
++   dri->base.v0.name = GBM_DRI_DEVICE_NAME;
+ 
+    dri->visual_table = gbm_dri_visuals_table;
+    dri->num_visuals = ARRAY_SIZE(gbm_dri_visuals_table);
