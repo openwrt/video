@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=mesa
 PKG_VERSION:=26.3.1
-PKG_RELEASE:=6
+PKG_RELEASE:=7
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION)-vendor.tar.zst
 PKG_SOURCE_URL:=@OPENWRT
@@ -573,7 +573,7 @@ define Package/libteflon-etnaviv
 $(call Package/mesa/Default)
   TITLE+= TFLite delegate for VeriSilicon NPU (etnaviv)
   DEPENDS+=+libdrm +libexpat +libzstd +zlib @aarch64
-  VARIANT:=teflon-etnaviv
+  VARIANT:=etnaviv
 endef
 
 define Package/libteflon-etnaviv/description
@@ -878,7 +878,8 @@ endif
 
 ifeq ($(BUILD_VARIANT),etnaviv)
 MESON_ARGS += \
-	-Dgallium-drivers=etnaviv
+	-Dgallium-drivers=etnaviv \
+	-Dteflon=$(if $(CONFIG_PACKAGE_libteflon-etnaviv),true,false)
 endif
 
 ifeq ($(BUILD_VARIANT),broadcom)
@@ -916,16 +917,17 @@ MESON_ARGS += \
 	-Dgallium-drivers=softpipe
 endif
 
+# rocket drives only the NPU, so this variant builds nothing but teflon.
 ifeq ($(BUILD_VARIANT),teflon-rocket)
 MESON_ARGS += \
 	-Dgallium-drivers=rocket \
-	-Dteflon=true
-endif
-
-ifeq ($(BUILD_VARIANT),teflon-etnaviv)
-MESON_ARGS += \
-	-Dgallium-drivers=etnaviv \
-	-Dteflon=true
+	-Dteflon=true \
+	-Dopengl=false \
+	-Degl=disabled \
+	-Dgles1=disabled \
+	-Dgles2=disabled \
+	-Dglvnd=disabled \
+	-Dgallium-va=disabled
 endif
 
 ifeq ($(BUILD_VARIANT),vulkan)
