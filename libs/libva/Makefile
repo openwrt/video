@@ -33,6 +33,12 @@ It consists of a main library and driver-specific acceleration backends for
 each supported hardware vendor.
 endef
 
+define Package/libva/config
+config HAVE_LIBVA
+	bool
+	default y
+endef
+
 MESON_ARGS += \
 	-Ddisable_drm=false \
 	-Dwith_x11=no \
