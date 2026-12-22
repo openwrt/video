@@ -9,7 +9,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=qt6declarative
 PKG_RELEASE:=1
-PKG_HASH:=5a071b227229afbf5c976b7b59a0d850818d06ae861fcdf6d690351ca3f8a260
+PKG_HASH:=311f3a2603e1973bb59baef9dfa740a376de713157d4782ee043681e889c9260
 
 PKG_MAINTAINER:=Mirko Vogt <mirko-openwrt@nanl.de>
 PKG_LICENSE:=LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
@@ -57,15 +57,15 @@ CMAKE_OPTIONS += \
 	-DCMAKE_DISABLE_FIND_PACKAGE_Qt6Concurrent=ON \
 	-DCMAKE_DISABLE_FIND_PACKAGE_Qt6Sql=ON \
 	-DCMAKE_DISABLE_FIND_PACKAGE_Qt6Svg=ON \
-	-DCMAKE_DISABLE_FIND_PACKAGE_Qt6LinguistTools=ON \
 	-DCMAKE_DISABLE_FIND_PACKAGE_Qt6LanguageServerPrivate=ON \
 	-DCMAKE_DISABLE_FIND_PACKAGE_Qt6TestInternalsPrivate=ON \
-	-DCMAKE_DISABLE_FIND_PACKAGE_Qt6ExamplesAssetDownloaderPrivate=ON \
 	-DCMAKE_DISABLE_FIND_PACKAGE_LTTngUST=ON
 
 # All features are set explicitly, except for the QML JIT, which Qt enables
 # depending on the target architecture only. QML debugging and profiling are
-# only built if their plugins are packaged.
+# only built if their plugins are packaged. The modules that are not packaged
+# (QML design support, the design helpers of Qt Quick Shapes and VectorImage)
+# are disabled, as is qmlcontextpropertydump, a developer tool for qmllint.
 CMAKE_OPTIONS += \
 	-DFEATURE_qml_network=ON \
 	-DFEATURE_qml_ssl=$(if $(CONFIG_BUILD_qt6base-network_SSL),ON,OFF) \
@@ -84,6 +84,11 @@ CMAKE_OPTIONS += \
 	-DFEATURE_qml_list_model=ON \
 	-DFEATURE_qml_delegate_model=ON \
 	-DFEATURE_qml_table_model=ON \
+	-DFEATURE_qml_sfpm_model=ON \
+	-DFEATURE_qml_tree_model=ON \
+	-DFEATURE_qml_labs=ON \
+	-DFEATURE_qml_designsupport=OFF \
+	-DFEATURE_qmlcontextpropertydump=OFF \
 	-DFEATURE_quick_animatedimage=ON \
 	-DFEATURE_quick_canvas=ON \
 	-DFEATURE_quick_designer=ON \
@@ -103,6 +108,9 @@ CMAKE_OPTIONS += \
 	-DFEATURE_quick_sprite=ON \
 	-DFEATURE_quick_draganddrop=ON \
 	-DFEATURE_quick_pixmap_cache_threaded_download=ON \
+	-DFEATURE_quick_dialogs=ON \
+	-DFEATURE_quick_vectorimage=OFF \
+	-DFEATURE_quickshapes_designhelpers=OFF \
 	-DFEATURE_quickcontrols2_basic=ON \
 	-DFEATURE_quickcontrols2_fusion=ON \
 	-DFEATURE_quickcontrols2_imagine=ON \
@@ -112,6 +120,7 @@ CMAKE_OPTIONS += \
 	-DFEATURE_quickcontrols2_macos=OFF \
 	-DFEATURE_quickcontrols2_ios=OFF \
 	-DFEATURE_quickcontrols2_windows=OFF \
+	-DFEATURE_quickcontrols2_stylekit=ON \
 	-DFEATURE_quicktemplates2_hover=ON \
 	-DFEATURE_quicktemplates2_multitouch=ON \
 	-DFEATURE_quicktemplates2_calendar=ON \
@@ -127,7 +136,8 @@ CMAKE_OPTIONS += \
 # Qt Quick and its templates keep their default features: with
 # quicktemplates2_container disabled, qquickpopupwindow.cpp still includes the
 # menubar header, whose sources are not built then. Only the separate modules
-# are disabled (Particles, the other Controls styles, WorkerScript, ...).
+# are disabled (Particles, the other Controls styles, WorkerScript, Dialogs,
+# Qt Labs, ...).
 CMAKE_HOST_OPTIONS += \
 	-DCMAKE_REQUIRE_FIND_PACKAGE_Qt6Gui=ON \
 	-DCMAKE_REQUIRE_FIND_PACKAGE_Qt6Network=ON \
@@ -140,10 +150,8 @@ CMAKE_HOST_OPTIONS += \
 	-DCMAKE_DISABLE_FIND_PACKAGE_Qt6Concurrent=ON \
 	-DCMAKE_DISABLE_FIND_PACKAGE_Qt6Sql=ON \
 	-DCMAKE_DISABLE_FIND_PACKAGE_Qt6Svg=ON \
-	-DCMAKE_DISABLE_FIND_PACKAGE_Qt6LinguistTools=ON \
 	-DCMAKE_DISABLE_FIND_PACKAGE_Qt6LanguageServerPrivate=ON \
 	-DCMAKE_DISABLE_FIND_PACKAGE_Qt6TestInternalsPrivate=ON \
-	-DCMAKE_DISABLE_FIND_PACKAGE_Qt6ExamplesAssetDownloaderPrivate=ON \
 	-DCMAKE_DISABLE_FIND_PACKAGE_LTTngUST=ON \
 	-DFEATURE_qml_network=ON \
 	-DFEATURE_qml_ssl=OFF \
@@ -163,6 +171,11 @@ CMAKE_HOST_OPTIONS += \
 	-DFEATURE_qml_list_model=ON \
 	-DFEATURE_qml_delegate_model=ON \
 	-DFEATURE_qml_table_model=ON \
+	-DFEATURE_qml_sfpm_model=ON \
+	-DFEATURE_qml_tree_model=OFF \
+	-DFEATURE_qml_labs=OFF \
+	-DFEATURE_qml_designsupport=OFF \
+	-DFEATURE_qmlcontextpropertydump=OFF \
 	-DFEATURE_quick_animatedimage=ON \
 	-DFEATURE_quick_canvas=ON \
 	-DFEATURE_quick_designer=ON \
@@ -182,6 +195,9 @@ CMAKE_HOST_OPTIONS += \
 	-DFEATURE_quick_sprite=ON \
 	-DFEATURE_quick_draganddrop=ON \
 	-DFEATURE_quick_pixmap_cache_threaded_download=ON \
+	-DFEATURE_quick_dialogs=OFF \
+	-DFEATURE_quick_vectorimage=OFF \
+	-DFEATURE_quickshapes_designhelpers=OFF \
 	-DFEATURE_quickcontrols2_basic=OFF \
 	-DFEATURE_quickcontrols2_fusion=OFF \
 	-DFEATURE_quickcontrols2_imagine=OFF \
@@ -191,6 +207,7 @@ CMAKE_HOST_OPTIONS += \
 	-DFEATURE_quickcontrols2_macos=OFF \
 	-DFEATURE_quickcontrols2_ios=OFF \
 	-DFEATURE_quickcontrols2_windows=OFF \
+	-DFEATURE_quickcontrols2_stylekit=OFF \
 	-DFEATURE_quicktemplates2_hover=ON \
 	-DFEATURE_quicktemplates2_multitouch=ON \
 	-DFEATURE_quicktemplates2_calendar=ON \
@@ -375,6 +392,18 @@ define Package/qt6labs-wavefrontmesh
   DEPENDS+=+qt6quick
 endef
 
+define Package/qt6labs-stylekit
+  $(call Package/qt6quick-qmllib/Default)
+  TITLE:=Qt6 Labs StyleKit library
+  DEPENDS+=+qt6quick-controls2 +PACKAGE_qt6quick-widgets:qt6base-widgets
+endef
+
+define Package/qt6labs-synchronizer
+  $(call Package/qt6quick-qmllib/Default)
+  TITLE:=Qt6 Labs Synchronizer library
+  DEPENDS+=+qt6quick-qml
+endef
+
 ###
 
 define Package/qt6quick-qml-mod-qtqml
@@ -462,6 +491,22 @@ define Package/qt6quick-qml-mod-qtlabs-wavefrontmesh
   $(call Package/qt6quick-qmlmod/Default)
   TITLE+=QtLabs wavefrontmesh
   DEPENDS+=+qt6labs-wavefrontmesh
+endef
+
+define Package/qt6quick-qml-mod-qtlabs-stylekit
+  $(call Package/qt6quick-qmlmod/Default)
+  TITLE+=QtLabs stylekit
+  DEPENDS+= \
+	+qt6labs-stylekit \
+	+qt6quick-qml-mod-qtquick-controls \
+	+qt6quick-qml-mod-qtquick-effects \
+	+qt6quick-qml-mod-qtquick-shapes
+endef
+
+define Package/qt6quick-qml-mod-qtlabs-synchronizer
+  $(call Package/qt6quick-qmlmod/Default)
+  TITLE+=QtLabs synchronizer
+  DEPENDS+=+qt6labs-synchronizer
 endef
 
 define Package/qt6quick-qml-mod-qtquick-controls
@@ -642,6 +687,15 @@ define Package/qt6labs-wavefrontmesh/install
 	$(call Build/Install/Libs,$(1),libQt6LabsWavefrontMesh)
 endef
 
+define Package/qt6labs-stylekit/install
+	$(call Build/Install/Libs,$(1),libQt6LabsStyleKit)
+	$(call Build/Install/Libs,$(1),libQt6LabsStyleKitImpl)
+endef
+
+define Package/qt6labs-synchronizer/install
+	$(call Build/Install/Libs,$(1),libQt6LabsSynchronizer)
+endef
+
 ### QML plugin
 
 define Package/qt6quick-qml-mod-qtqml/install
@@ -700,6 +754,15 @@ define Package/qt6quick-qml-mod-qtlabs-wavefrontmesh/install
 	$(call Build/Install/QMLplugin,$(1),Qt/labs/wavefrontmesh,*)
 endef
 
+define Package/qt6quick-qml-mod-qtlabs-stylekit/install
+	$(call Build/Install/QMLplugin,$(1),Qt/labs/StyleKit,*)
+	$(call Build/Install/QMLplugin,$(1),Qt/labs/StyleKit/impl,*)
+endef
+
+define Package/qt6quick-qml-mod-qtlabs-synchronizer/install
+	$(call Build/Install/QMLplugin,$(1),Qt/labs/synchronizer,*)
+endef
+
 define Package/qt6quick-qml-mod-qtquick-controls/install
 	$(call Build/Install/QMLplugin,$(1),QtQuick/Controls,*)
 	$(call Build/Install/QMLplugin,$(1),QtQuick/Controls/impl,*)
@@ -713,6 +776,7 @@ define Package/qt6quick-qml-mod-qtquick-controls/install
 	$(call Build/Install/QMLplugin,$(1),QtQuick/Controls/Imagine/impl,*)
 	$(call Build/Install/QMLplugin,$(1),QtQuick/Controls/Material,*)
 	$(call Build/Install/QMLplugin,$(1),QtQuick/Controls/Material/impl,*)
+	$(call Build/Install/QMLplugin,$(1),QtQuick/Controls/Native,*)
 	$(call Build/Install/QMLplugin,$(1),QtQuick/Controls/Universal,*)
 	$(call Build/Install/QMLplugin,$(1),QtQuick/Controls/Universal/impl,*)
 endef
@@ -776,6 +840,8 @@ $(eval $(call BuildPackage,qt6labs-qmlmodels))
 $(eval $(call BuildPackage,qt6labs-settings))
 $(eval $(call BuildPackage,qt6labs-sharedimage))
 $(eval $(call BuildPackage,qt6labs-wavefrontmesh))
+$(eval $(call BuildPackage,qt6labs-stylekit))
+$(eval $(call BuildPackage,qt6labs-synchronizer))
 
 $(eval $(call BuildPackage,qt6quick-qml-mod-qtqml))
 $(eval $(call BuildPackage,qt6quick-qml-mod-qtquick))
@@ -791,6 +857,8 @@ $(eval $(call BuildPackage,qt6quick-qml-mod-qtlabs-qmlmodels))
 $(eval $(call BuildPackage,qt6quick-qml-mod-qtlabs-settings))
 $(eval $(call BuildPackage,qt6quick-qml-mod-qtlabs-sharedimage))
 $(eval $(call BuildPackage,qt6quick-qml-mod-qtlabs-wavefrontmesh))
+$(eval $(call BuildPackage,qt6quick-qml-mod-qtlabs-stylekit))
+$(eval $(call BuildPackage,qt6quick-qml-mod-qtlabs-synchronizer))
 $(eval $(call BuildPackage,qt6quick-qml-mod-qtquick-controls))
 $(eval $(call BuildPackage,qt6quick-qml-mod-qtquick-dialogs))
 $(eval $(call BuildPackage,qt6quick-qml-mod-qtquick-effects))

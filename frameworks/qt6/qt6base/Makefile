@@ -14,7 +14,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=qt6base
 PKG_RELEASE:=1
-PKG_HASH:=c5a1a2f660356ec081febfa782998ae5ddbc5925117e64f50e4be9cd45b8dc6e
+PKG_HASH:=a951bd163c7b80fc6b8c88d7668fb56abf91c152373e13c10666763238131307
 
 PKG_MAINTAINER:=Mirko Vogt <mirko-openwrt@nanl.de>
 PKG_LICENSE:=LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
@@ -71,11 +71,18 @@ HOST_BUILD_DEPENDS:=pcre2/host libdouble-conversion/host
 # Forced features fail configure if their library is not staged:
 # FEATURE_libudev is forced on whenever UDEV is enabled, FEATURE_kms whenever
 # DRM is enabled. Neither is guaranteed through the DEPENDS of the selected
-# subpackages.
+# subpackages. Both options can be enabled without qt6base-gui, see
+# Config_qt6base-gui.in; the libraries are build dependencies then as well.
 PKG_BUILD_DEPENDS:=qt6base/host BUILD_qt6base-gui_UDEV:libudev-zero BUILD_qt6base-gui_DRM:libdrm
 
-# KMS-based EGLFS integrations require both OpenGL ES and DRM
-QT6BASE_EGLFS_KMS:=$(and $(CONFIG_BUILD_qt6base-gui_OPENGL_OPENGLES2),$(CONFIG_BUILD_qt6base-gui_DRM))
+# libudev is a feature of qtbase as a whole: it is evaluated without Qt GUI
+# as well, although only Qt GUI uses it
+QT6BASE_UDEV:=$(and $(CONFIG_PACKAGE_qt6base-gui),$(CONFIG_BUILD_qt6base-gui_UDEV))
+
+# eglfs is only built together with its KMS integrations, which require both
+# OpenGL ES and DRM. Without them it needs an EGL implementation with a
+# native display of its own, which Mesa does not provide.
+QT6BASE_EGLFS:=$(and $(CONFIG_BUILD_qt6base-gui_OPENGL_OPENGLES2),$(CONFIG_BUILD_qt6base-gui_DRM))
 
 QT6BASE_QPA_DEFAULT_PLATFORM:=$(strip \
   $(if $(CONFIG_BUILD_qt6base-gui_QPA_DEFAULT_EGLFS),eglfs) \
@@ -232,7 +239,7 @@ endef
 define Package/qt6base-plugin-platforms-eglfs
   $(call Package/qt6base/Default)
   TITLE+=platform eglfs (plugin)
-  DEPENDS+=+qt6base-gui +qt6base-opengl +BUILD_qt6base-gui_UDEV:libudev +BUILD_qt6base-gui_DRM:libdrm
+  DEPENDS+=+qt6base-gui +qt6base-opengl +BUILD_qt6base-gui_UDEV:libudev +libdrm @BUILD_qt6base-gui_DRM
 endef
 
 define Build/Prepare
@@ -312,9 +319,11 @@ CMAKE_OPTIONS += \
 	-DFEATURE_backtrace=OFF \
 	-DFEATURE_journald=OFF \
 	-DFEATURE_syslog=OFF \
+	-DFEATURE_liburing=OFF \
 	-DFEATURE_slog2=OFF \
 	-DFEATURE_ssl=$(if $(CONFIG_BUILD_qt6base-network_SSL),ON,OFF) \
 	-DINPUT_openssl=$(if $(CONFIG_BUILD_qt6base-network_SSL),linked,no) \
+	-DFEATURE_openssl_hash=OFF \
 	-DFEATURE_sctp=OFF \
 	-DFEATURE_libproxy=OFF \
 	-DFEATURE_gssapi=OFF \
@@ -336,18 +345,20 @@ CMAKE_OPTIONS += \
 	-DQT_QPA_PLATFORMS=$(QT6BASE_QPA_DEFAULT_PLATFORM) \
 	-DQT_QPA_DEFAULT_PLATFORM=$(QT6BASE_QPA_DEFAULT_PLATFORM) \
 	-DFEATURE_directfb=OFF \
-	-DFEATURE_eglfs=$(if $(CONFIG_BUILD_qt6base-gui_OPENGL_OPENGLES2),ON,OFF) \
-	-DFEATURE_eglfs_gbm=$(if $(QT6BASE_EGLFS_KMS),ON,OFF) \
-	-DFEATURE_eglfs_egldevice=$(if $(QT6BASE_EGLFS_KMS),ON,OFF) \
+	-DFEATURE_eglfs=$(if $(QT6BASE_EGLFS),ON,OFF) \
+	-DFEATURE_eglfs_gbm=$(if $(QT6BASE_EGLFS),ON,OFF) \
+	-DFEATURE_eglfs_egldevice=$(if $(QT6BASE_EGLFS),ON,OFF) \
 	-DFEATURE_eglfs_vsp2=OFF \
-	-DFEATURE_gbm=$(if $(QT6BASE_EGLFS_KMS),ON,OFF) \
+	-DFEATURE_gbm=$(if $(QT6BASE_EGLFS),ON,OFF) \
 	-DFEATURE_kms=$(if $(CONFIG_BUILD_qt6base-gui_DRM),ON,OFF) \
 	-DFEATURE_drm_atomic=$(if $(CONFIG_BUILD_qt6base-gui_DRM),ON,OFF) \
 	-DFEATURE_linuxfb=$(if $(CONFIG_PACKAGE_qt6base-plugin-platforms-linuxfb),ON,OFF) \
 	-DFEATURE_vnc=$(if $(CONFIG_PACKAGE_qt6base-plugin-platforms-vnc),ON,OFF) \
 	-DFEATURE_wayland=OFF \
+	-DFEATURE_waylandscanner=OFF \
+	-DFEATURE_qtwaylandscanner=OFF \
 	-DFEATURE_xcb=OFF \
-	-DFEATURE_libudev=$(if $(CONFIG_BUILD_qt6base-gui_UDEV),ON,OFF) \
+	-DFEATURE_libudev=$(if $(QT6BASE_UDEV),ON,OFF) \
 	-DFEATURE_evdev=ON \
 	-DFEATURE_tuiotouch=OFF \
 	-DFEATURE_libinput=OFF \
@@ -430,6 +441,7 @@ CMAKE_HOST_OPTIONS += \
 	-DFEATURE_backtrace=OFF \
 	-DFEATURE_journald=OFF \
 	-DFEATURE_syslog=OFF \
+	-DFEATURE_liburing=OFF \
 	-DFEATURE_slog2=OFF \
 	-DFEATURE_ssl=OFF \
 	-DINPUT_openssl=no \
@@ -460,6 +472,8 @@ CMAKE_HOST_OPTIONS += \
 	-DFEATURE_linuxfb=OFF \
 	-DFEATURE_vnc=OFF \
 	-DFEATURE_wayland=OFF \
+	-DFEATURE_waylandscanner=OFF \
+	-DFEATURE_qtwaylandscanner=OFF \
 	-DFEATURE_xcb=OFF \
 	-DFEATURE_libudev=OFF \
 	-DFEATURE_evdev=ON \
@@ -559,10 +573,10 @@ endef
 define Package/qt6base-plugin-platforms-eglfs/install
 	$(call Build/Install/Libs,$(1),libQt6EglFSDeviceIntegration)
 	$(call Build/Install/Plugins,$(1),platforms,libqeglfs)
-	$(if $(QT6BASE_EGLFS_KMS),$(call Build/Install/Libs,$(1),libQt6EglFsKmsSupport))
-	$(if $(QT6BASE_EGLFS_KMS),$(call Build/Install/Libs,$(1),libQt6EglFsKmsGbmSupport))
-	$(if $(QT6BASE_EGLFS_KMS),$(call Build/Install/Plugins,$(1),egldeviceintegrations,libqeglfs-kms-egldevice-integration))
-	$(if $(QT6BASE_EGLFS_KMS),$(call Build/Install/Plugins,$(1),egldeviceintegrations,libqeglfs-kms-integration))
+	$(call Build/Install/Libs,$(1),libQt6EglFsKmsSupport)
+	$(call Build/Install/Libs,$(1),libQt6EglFsKmsGbmSupport)
+	$(call Build/Install/Plugins,$(1),egldeviceintegrations,libqeglfs-kms-egldevice-integration)
+	$(call Build/Install/Plugins,$(1),egldeviceintegrations,libqeglfs-kms-integration)
 endef
 
 define Package/qt6base-plugin-input-evdevkeyboard/install

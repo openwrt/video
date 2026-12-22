@@ -1,11 +1,17 @@
+# BUILD_qt6base-gui_DRM, BUILD_qt6base-gui_UDEV and the OpenGL choice have no
+# "depends on PACKAGE_qt6base-gui": packages that select qt6base-gui depend
+# on them, so they would depend on themselves, which Kconfig rejects as a
+# recursive dependency. qt6base-opengl depends on the OpenGL choice directly.
+# A conditional dependency like "+BUILD_qt6base-gui_DRM:libdrm" makes the
+# package depend on the option as well, if the library has dependencies of
+# its own (libdrm) or several providers (libmesa).
+
 config BUILD_qt6base-gui_DRM
     bool "Include DRM support"
-    depends on PACKAGE_qt6base-gui
     default y
 
 config BUILD_qt6base-gui_UDEV
     bool "Use libudev for input device discovery"
-    depends on PACKAGE_qt6base-gui
     default y
     help
         Input device discovery of the evdev, linuxfb, vnc and eglfs plugins
@@ -18,9 +24,6 @@ config BUILD_qt6base-gui_UDEV
         are forwarded to that group; enumeration at startup is not
         affected.
 
-# No "depends on PACKAGE_qt6base-gui": qt6base-opengl selects qt6base-gui
-# and depends on BUILD_qt6base-gui_OPENGL_OPENGLES2, so the choice would
-# depend on itself, which Kconfig rejects as a recursive dependency.
 choice
     prompt "Which OpenGL variant to use"
     default BUILD_qt6base-gui_OPENGL_NONE
