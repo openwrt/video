@@ -1,0 +1,247 @@
+From a09e79e29e0f43b9fbfac6dcd6f0e21a40dfa2ca Mon Sep 17 00:00:00 2001
+From: Daniel Golle <daniel@makrotopia.org>
+Date: Fri, 18 Dec 2026 00:44:44 +0000
+Subject: [PATCH] [Skia] Hand tile damage over with the tiles it describes
+
+CoordinatedPlatformLayer keeps the damage of a dirty region and of a
+tile update in the same pending damage as video frames and layer
+changes, and flushCompositingStateOnSkiaTarget() hands it to the
+SkiaCompositingLayer on RenderingUpdate, VideoFrame and AsyncScrolling
+compositions alike, while the tiles that damage describes are installed
+on a RenderingUpdate only. A video frame or an async scroll between the
+layer flush and that RenderingUpdate repaints the area with the old
+tiles, and the RenderingUpdate then installs the new tiles with no
+damage. A client that repaints only the damaged area of each buffer,
+such as a Wayland compositor using buffer damage, keeps the old
+content in the buffer that frame went to.
+
+The damage from setDirtyRegion() and updateBackingStore() is now kept
+apart and handed over in the RenderingUpdate that installs the tiles.
+The TextureMapper path hands all damage over on RenderingUpdate only
+and merges both, as before.
+
+* Source/WebCore/platform/graphics/texmap/coordinated/CoordinatedPlatformLayer.cpp:
+* Source/WebCore/platform/graphics/texmap/coordinated/CoordinatedPlatformLayer.h:
+* Tools/TestWebKitAPI/PlatformWPE.cmake:
+* Tools/TestWebKitAPI/Tests/WebCore/glib/CoordinatedPlatformLayerDamage.cpp: Added.
+---
+ .../coordinated/CoordinatedPlatformLayer.cpp  |  28 ++++-
+ .../coordinated/CoordinatedPlatformLayer.h    |   3 +
+ Tools/TestWebKitAPI/PlatformWPE.cmake         |   1 +
+ .../glib/CoordinatedPlatformLayerDamage.cpp   | 109 ++++++++++++++++++
+ 4 files changed, 139 insertions(+), 2 deletions(-)
+ create mode 100644 Tools/TestWebKitAPI/Tests/WebCore/glib/CoordinatedPlatformLayerDamage.cpp
+
+--- a/Source/WebCore/platform/graphics/texmap/coordinated/CoordinatedPlatformLayer.cpp
++++ b/Source/WebCore/platform/graphics/texmap/coordinated/CoordinatedPlatformLayer.cpp
+@@ -601,7 +601,7 @@ void CoordinatedPlatformLayer::setDirtyR
+     }
+ 
+ #if ENABLE(DAMAGE_TRACKING)
+-    addDamage(WTF::move(damage));
++    addBackingStoreDamage(WTF::move(damage));
+ #endif
+ }
+ 
+@@ -615,6 +615,16 @@ void CoordinatedPlatformLayer::addDamage
+         m_damage->add(damage);
+     m_pendingChanges.add(Change::Damage);
+ }
++
++void CoordinatedPlatformLayer::addBackingStoreDamage(Damage&& damage)
++{
++    assertIsHeld(m_lock);
++    if (!m_backingStoreDamage)
++        m_backingStoreDamage = WTF::move(damage);
++    else
++        m_backingStoreDamage->add(damage);
++    m_pendingChanges.add(Change::BackingStoreDamage);
++}
+ #endif
+ 
+ void CoordinatedPlatformLayer::damageWholeLayer()
+@@ -869,7 +879,7 @@ void CoordinatedPlatformLayer::updateBac
+     {
+         Locker locker { m_lock };
+ #if ENABLE(DAMAGE_TRACKING)
+-        addDamage(WTF::move(damage));
++        addBackingStoreDamage(WTF::move(damage));
+ #endif
+ 
+         if (tilesChanged) {
+@@ -1175,6 +1185,12 @@ void CoordinatedPlatformLayer::flushComp
+         }
+ 
+ #if ENABLE(DAMAGE_TRACKING)
++        if (m_pendingChanges.contains(Change::BackingStoreDamage)) {
++            ASSERT(m_backingStoreDamage.has_value());
++            addDamage(*std::exchange(m_backingStoreDamage, std::nullopt));
++            m_pendingChanges.remove(Change::BackingStoreDamage);
++        }
++
+         if (m_pendingChanges.contains(Change::Damage)) {
+             ASSERT(m_damage.has_value());
+             layer.setDamage(*std::exchange(m_damage, std::nullopt));
+@@ -1430,6 +1446,14 @@ void CoordinatedPlatformLayer::flushComp
+ 
+         if (m_backingStoreProxy)
+             layer.updateBackingStore(m_backingStoreProxy->takePendingUpdate(), m_contentsScale);
++
++#if ENABLE(DAMAGE_TRACKING)
++        if (m_pendingChanges.contains(Change::BackingStoreDamage)) {
++            ASSERT(m_backingStoreDamage.has_value());
++            layer.addDamage(*std::exchange(m_backingStoreDamage, std::nullopt));
++            m_pendingChanges.remove(Change::BackingStoreDamage);
++        }
++#endif
+     }
+ 
+     if (reasons.containsAny({ CompositionReason::RenderingUpdate, CompositionReason::VideoFrame, CompositionReason::AsyncScrolling })) {
+--- a/Source/WebCore/platform/graphics/texmap/coordinated/CoordinatedPlatformLayer.h
++++ b/Source/WebCore/platform/graphics/texmap/coordinated/CoordinatedPlatformLayer.h
+@@ -225,6 +225,7 @@ private:
+ 
+ #if ENABLE(DAMAGE_TRACKING)
+     void addDamage(Damage&&) WTF_REQUIRES_LOCK(m_lock);
++    void addBackingStoreDamage(Damage&&) WTF_REQUIRES_LOCK(m_lock);
+ #endif
+     void damageWholeLayer() WTF_REQUIRES_LOCK(m_lock);
+ 
+@@ -257,6 +258,7 @@ private:
+         ContentsVisible,
+ #if ENABLE(DAMAGE_TRACKING)
+         Damage,
++        BackingStoreDamage,
+ #endif
+         DebugIndicators,
+         Filters,
+@@ -346,6 +348,7 @@ private:
+     int m_repaintCount WTF_GUARDED_BY_LOCK(m_lock) { -1 };
+ #if ENABLE(DAMAGE_TRACKING)
+     std::optional<Damage> m_damage WTF_GUARDED_BY_LOCK(m_lock);
++    std::optional<Damage> m_backingStoreDamage WTF_GUARDED_BY_LOCK(m_lock);
+ #endif
+ #if ENABLE(SCROLLING_THREAD)
+     Markable<ScrollingNodeID> m_scrollingNodeID WTF_GUARDED_BY_LOCK(m_lock);
+--- a/Tools/TestWebKitAPI/PlatformWPE.cmake
++++ b/Tools/TestWebKitAPI/PlatformWPE.cmake
+@@ -44,6 +44,7 @@ list(APPEND TestWebCore_SOURCES
+     Tests/WebCore/glib/Damage.cpp
+     Tests/WebCore/glib/GraphicsContextGLTextureMapper.cpp
+     Tests/WebCore/glib/RunLoopObserver.cpp
++    Tests/WebCore/glib/CoordinatedPlatformLayerDamage.cpp
+     Tests/WebCore/glib/SkiaCompositingLayerDamage.cpp
+ 
+     Tests/WebCore/gstreamer/GStreamerTest.cpp
+--- /dev/null
++++ b/Tools/TestWebKitAPI/Tests/WebCore/glib/CoordinatedPlatformLayerDamage.cpp
+@@ -0,0 +1,109 @@
++/*
++ * Copyright (C) 2026 Daniel Golle <daniel@makrotopia.org>
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ *
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above
++ *    copyright notice, this list of conditions and the following
++ *    disclaimer in the documentation and/or other materials provided
++ *    with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
++ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
++ * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
++ * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
++ * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
++ * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
++ * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
++ * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
++ * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++
++#if USE(COORDINATED_GRAPHICS) && USE(SKIA) && ENABLE(DAMAGE_TRACKING)
++#include "Helpers/Test.h"
++#include <WebCore/Color.h>
++#include <WebCore/CoordinatedCompositionReason.h>
++#include <WebCore/CoordinatedPlatformLayer.h>
++#include <WebCore/Damage.h>
++#include <WebCore/SkiaCompositingLayer.h>
++WTF_IGNORE_WARNINGS_IN_THIRD_PARTY_CODE_BEGIN
++#include <skia/core/SkSurface.h>
++WTF_IGNORE_WARNINGS_IN_THIRD_PARTY_CODE_END
++#include <wtf/WorkQueue.h>
++
++namespace TestWebKitAPI {
++using namespace WebCore;
++
++static Damage paintAndCollect(SkiaCompositingLayer& layer, SkCanvas& canvas)
++{
++    std::optional<Damage> frameDamage = Damage(IntSize { 100, 100 });
++    layer.paint(canvas, frameDamage);
++    return WTF::move(*frameDamage);
++}
++
++static bool damageCovers(const Damage& damage, const IntRect& rect)
++{
++    for (const auto& damageRect : damage.rects()) {
++        if (damageRect.contains(rect))
++            return true;
++    }
++    return false;
++}
++
++TEST(CoordinatedPlatformLayerDamage, DirtyRegionDamageWaitsForTheRenderingUpdate)
++{
++    auto layer = CoordinatedPlatformLayer::create();
++    layer->setDamagePropagationEnabled(true);
++
++    {
++        WTF::Locker locker { layer->lock() };
++        layer->setSize({ 100, 100 });
++        layer->setAnchorPoint({ 0, 0, 0 });
++        layer->setContentsRect({ 0, 0, 100, 100 });
++        layer->setContentsColor(Color::blue);
++    }
++
++    auto compositorQueue = WTF::WorkQueue::create("CoordinatedPlatformLayerDamage"_s);
++    sk_sp<SkSurface> surface;
++    auto flushAndPaint = [&](CompositionReason reason) {
++        Damage damage(IntSize { 100, 100 });
++        compositorQueue->dispatchSync([&] {
++            if (!surface)
++                surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(100, 100));
++            layer->flushCompositingState({ reason }, true);
++            damage = paintAndCollect(layer->ensureSkiaTarget(), *surface->getCanvas());
++        });
++        return damage;
++    };
++
++    EXPECT_FALSE(flushAndPaint(CompositionReason::RenderingUpdate).isEmpty());
++    EXPECT_TRUE(flushAndPaint(CompositionReason::RenderingUpdate).isEmpty());
++
++    const IntRect dirtyRect { 10, 10, 20, 20 };
++    {
++        Damage dirtyRegion(IntSize { 100, 100 });
++        dirtyRegion.add(dirtyRect);
++        WTF::Locker locker { layer->lock() };
++        layer->setDirtyRegion(WTF::move(dirtyRegion));
++    }
++
++    EXPECT_TRUE(flushAndPaint(CompositionReason::VideoFrame).isEmpty());
++    EXPECT_TRUE(flushAndPaint(CompositionReason::AsyncScrolling).isEmpty());
++    EXPECT_TRUE(damageCovers(flushAndPaint(CompositionReason::RenderingUpdate), dirtyRect));
++
++    compositorQueue->dispatchSync([&] {
++        layer->invalidateTarget();
++    });
++}
++
++} // namespace TestWebKitAPI
++
++#endif // USE(COORDINATED_GRAPHICS) && USE(SKIA) && ENABLE(DAMAGE_TRACKING)

@@ -166,7 +166,7 @@ its answer, which pages use to choose formats for clear media too.
      void startedWaitingForKey();
 --- a/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.cpp
 +++ b/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.cpp
-@@ -5165,6 +5165,24 @@ bool MediaPlayerPrivateGStreamer::waitin
+@@ -5189,6 +5189,24 @@ bool MediaPlayerPrivateGStreamer::waitin
  
      return m_cdmInstance->isWaitingForKey();
  }
