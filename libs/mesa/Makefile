@@ -22,7 +22,8 @@ MESA_PYTHON_BUILD_DEPENDS:=python3/host python-mako/host python-packaging/host \
 			   python-pycparser/host python-yaml/host
 
 PKG_BUILD_DEPENDS:=$(MESA_PYTHON_BUILD_DEPENDS) glslang/host libglvnd libva vulkan-headers \
-		   MESA_TARGET_LLVM:llvm MESA_USE_LLVM:mesa/host MESA_RUST:libstd-rust
+		   MESA_TARGET_LLVM:llvm MESA_USE_LLVM:mesa/host MESA_RUST:libstd-rust \
+		   PACKAGE_libvulkan-virtio:venus-protocol
 
 HOST_BUILD_DEPENDS:=$(MESA_PYTHON_BUILD_DEPENDS) spirv-tools/host MESA_USE_LLVM:llvm
 
