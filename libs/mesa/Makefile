@@ -557,7 +557,8 @@ endef
 define Package/libvulkan-virtio
 $(call Package/mesa/Default)
   TITLE+= virtio-gpu Vulkan driver (venus)
-  DEPENDS+=accel-support +libdisplay-info +libdrm +libmesa-common +libstdcpp +libudev +libwayland +libzstd +zlib
+  DEPENDS+=accel-support +libdisplay-info +libdrm +libmesa-common +libstdcpp +libudev +libwayland +libzstd +zlib \
+	   @(aarch64||loongarch64||riscv64||x86_64)
   VARIANT:=vulkan
 endef
 
