@@ -1,8 +1,8 @@
-From 1f8cdbc19acaec76ff789344fa970812b92f627a Mon Sep 17 00:00:00 2001
+From 359f56afac5c57d193fa6a9a8d162beee9036e15 Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Sun, 6 Dec 2026 13:18:20 +0000
 Subject: [PATCH] [GLib] A DNS lookup in flight across a resolver reload is
- cached Need the bug URL (OOPS!).
+ cached
 
 Reviewed by NOBODY (OOPS!).
 

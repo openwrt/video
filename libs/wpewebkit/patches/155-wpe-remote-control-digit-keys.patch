@@ -1,0 +1,85 @@
+From 463cf3322464698f880456739e738d1a735cf940 Mon Sep 17 00:00:00 2001
+From: Daniel Golle <daniel@makrotopia.org>
+Date: Fri, 25 Dec 2026 11:13:43 +0000
+Subject: [PATCH] [WPE] Remote control digit keys are Unidentified
+
+Reviewed by NOBODY (OOPS!).
+
+Linux reports the digit keys of a remote control as KEY_NUMERIC_0 to
+KEY_NUMERIC_9, which xkeyboard-config maps to the keysyms XF86Numeric0
+to XF86Numeric9. wpe_keyval_to_unicode() has no translation for them and
+the WPE key tables have no entry, so the keydown carries the key value
+"Unidentified", keyCode 0 and no text, and a page that acts on VK_0 to
+VK_9 never sees the digit.
+
+wpe_keyval_to_unicode() now translates XF86Numeric0 to XF86Numeric9 to
+the digits, XF86NumericStar to "*" and XF86NumericPound to "#", as
+xkb_keysym_to_utf32() does since libxkbcommon 1.13.2. The key value, key
+identifier and text of these keys follow from that translation, as for
+the digits of the main row, and XF86Numeric0 to XF86Numeric9 give VK_0
+to VK_9. The star and pound keys keep keyCode 0: the virtual key codes
+of those characters are VK_8 and VK_3 of the US layout, which a page
+reads as the digits 8 and 3.
+
+These are evdev range keysyms, which WPEKeysyms.h does not define. WPE
+Platform takes them from libxkbcommon, which defines them since version
+1.1.0, so the code is built only where the installed libxkbcommon has
+them.
+
+* Source/WebKit/Shared/wpe/WebKeyboardEventWPE.cpp:
+(WebKit::WebKeyboardEvent::windowsKeyCodeForWPEKeyval):
+* Source/WebKit/WPEPlatform/wpe/WPEKeyUnicode.cpp:
+(wpe_keyval_to_unicode):
+---
+ Source/WebKit/Shared/wpe/WebKeyboardEventWPE.cpp | 13 +++++++++++++
+ Source/WebKit/WPEPlatform/wpe/WPEKeyUnicode.cpp  | 10 ++++++++++
+ 2 files changed, 23 insertions(+)
+
+--- a/Source/WebKit/Shared/wpe/WebKeyboardEventWPE.cpp
++++ b/Source/WebKit/Shared/wpe/WebKeyboardEventWPE.cpp
+@@ -1061,6 +1061,19 @@ int32_t WebKeyboardEvent::windowsKeyCode
+     case WPE_KEY_9:
+     case WPE_KEY_parenleft:
+         return VK_9; // (39) 9 key '('
++#if defined(XKB_KEY_XF86Numeric0)
++    case XKB_KEY_XF86Numeric0:
++    case XKB_KEY_XF86Numeric1:
++    case XKB_KEY_XF86Numeric2:
++    case XKB_KEY_XF86Numeric3:
++    case XKB_KEY_XF86Numeric4:
++    case XKB_KEY_XF86Numeric5:
++    case XKB_KEY_XF86Numeric6:
++    case XKB_KEY_XF86Numeric7:
++    case XKB_KEY_XF86Numeric8:
++    case XKB_KEY_XF86Numeric9:
++        return VK_0 + keyval - XKB_KEY_XF86Numeric0;
++#endif
+     case WPE_KEY_a:
+     case WPE_KEY_A:
+         return VK_A; // (41) A key case 'a': case 'A': return 0x41;
+--- a/Source/WebKit/WPEPlatform/wpe/WPEKeyUnicode.cpp
++++ b/Source/WebKit/WPEPlatform/wpe/WPEKeyUnicode.cpp
+@@ -28,6 +28,7 @@
+ #include "WPEKeyUnicode.h"
+ 
+ #include "WPEKeysyms.h"
++#include <xkbcommon/xkbcommon-keysyms.h>
+ 
+ /* Thanks to Markus G. Kuhn <mkuhn@acm.org> for the ksysym<->Unicode
+  * mapping functions, from the xterm sources.
+@@ -892,6 +893,15 @@ guint32 wpe_keyval_to_unicode(guint keyv
+     if ((keyval & 0xff000000) == 0x01000000)
+         return keyval & 0x00ffffff;
+ 
++#if defined(XKB_KEY_XF86Numeric0)
++    if (keyval >= XKB_KEY_XF86Numeric0 && keyval <= XKB_KEY_XF86Numeric9)
++        return '0' + keyval - XKB_KEY_XF86Numeric0;
++    if (keyval == XKB_KEY_XF86NumericStar)
++        return '*';
++    if (keyval == XKB_KEY_XF86NumericPound)
++        return '#';
++#endif
++
+     int min = 0;
+     int max = G_N_ELEMENTS(keysymToUnicodeTable) - 1;
+     while (max >= min) {

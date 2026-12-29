@@ -1,0 +1,121 @@
+From a8dfd105a62eece5a493be2214f52368249e5b89 Mon Sep 17 00:00:00 2001
+From: Daniel Golle <daniel@makrotopia.org>
+Date: Sun, 27 Dec 2026 15:14:05 +0000
+Subject: [PATCH] Tell the Kodi hole-punch sink which page it plays for
+
+Kodi takes the video of every web view over one socket, and a
+kodivideosink that connects gives no hint of the view its video
+belongs to. The page identifier is the one name of a view that both
+the web process and the UI process know: webkit_web_view_get_page_id()
+returns the identifier of the WebPage in the view's main frame
+process, which is the identifier of its WebCore Page.
+
+A media player's client can now give the identifier of the page its
+element belongs to, and the Kodi quirk sets it on kodivideosink as the
+guint64 property "page-id" when the sink has that property. Without
+site isolation, which is off by default, an element in a subframe
+belongs to the same page, so every video of a view carries the view's
+identifier. A process swap gives the view a new
+identifier, announced by WebKitWebView's notify::page-id, and the
+players created in the new process carry the new one.
+---
+ Source/WebCore/html/HTMLMediaElement.cpp             |  5 +++++
+ Source/WebCore/html/HTMLMediaElement.h               |  1 +
+ Source/WebCore/platform/graphics/MediaPlayer.cpp     |  5 +++++
+ Source/WebCore/platform/graphics/MediaPlayer.h       |  3 +++
+ .../platform/gstreamer/GStreamerHolePunchQuirkKodi.h | 12 ++++++++++--
+ 5 files changed, 24 insertions(+), 2 deletions(-)
+
+--- a/Source/WebCore/html/HTMLMediaElement.cpp
++++ b/Source/WebCore/html/HTMLMediaElement.cpp
+@@ -8747,6 +8747,11 @@ String HTMLMediaElement::sourceApplicati
+     return emptyString();
+ }
+ 
++std::optional<PageIdentifier> HTMLMediaElement::mediaPlayerPageIdentifier() const
++{
++    return document().pageID();
++}
++
+ void HTMLMediaElement::setPreferredDynamicRangeMode(DynamicRangeMode mode)
+ {
+     if (!m_player || m_overrideDynamicRangeMode)
+--- a/Source/WebCore/html/HTMLMediaElement.h
++++ b/Source/WebCore/html/HTMLMediaElement.h
+@@ -909,6 +909,7 @@ private:
+     void mediaPlayerActiveSourceBuffersChanged() override;
+ 
+     String mediaPlayerSourceApplicationIdentifier() const override { return sourceApplicationIdentifier(); }
++    std::optional<PageIdentifier> mediaPlayerPageIdentifier() const final;
+     Vector<String> mediaPlayerPreferredAudioCharacteristics() const override;
+ 
+     String mediaPlayerElementId() const override { return m_id; }
+--- a/Source/WebCore/platform/graphics/MediaPlayer.cpp
++++ b/Source/WebCore/platform/graphics/MediaPlayer.cpp
+@@ -1925,6 +1925,11 @@ bool MediaPlayer::doesHaveAttribute(cons
+     return protect(client())->doesHaveAttribute(attribute, value);
+ }
+ 
++std::optional<PageIdentifier> MediaPlayer::pageIdentifier() const
++{
++    return protect(client())->mediaPlayerPageIdentifier();
++}
++
+ #if PLATFORM(IOS_FAMILY)
+ String MediaPlayer::mediaPlayerNetworkInterfaceName() const
+ {
+--- a/Source/WebCore/platform/graphics/MediaPlayer.h
++++ b/Source/WebCore/platform/graphics/MediaPlayer.h
+@@ -38,6 +38,7 @@
+ #include <WebCore/MediaPlayerEnums.h>
+ #include <WebCore/MediaPlayerIdentifier.h>
+ #include <WebCore/MediaPromiseTypes.h>
++#include <WebCore/PageIdentifier.h>
+ #include <WebCore/PlatformDynamicRangeLimit.h>
+ #include <WebCore/PlatformLayer.h>
+ #include <WebCore/PlatformMediaDecodingType.h>
+@@ -312,6 +313,7 @@ public:
+ #endif
+ 
+     virtual String mediaPlayerSourceApplicationIdentifier() const { return emptyString(); }
++    virtual std::optional<PageIdentifier> mediaPlayerPageIdentifier() const { return std::nullopt; }
+ 
+     virtual String mediaPlayerElementId() const { return emptyString(); }
+ 
+@@ -401,6 +403,7 @@ public:
+     bool supportsProgressMonitoring() const;
+     bool requiresImmediateCompositing() const;
+     bool doesHaveAttribute(const AtomString&, AtomString* value = nullptr) const;
++    std::optional<PageIdentifier> pageIdentifier() const;
+     PlatformLayer* platformLayer() const;
+ 
+     void reloadAndResumePlaybackIfNeeded();
+--- a/Source/WebCore/platform/gstreamer/GStreamerHolePunchQuirkKodi.h
++++ b/Source/WebCore/platform/gstreamer/GStreamerHolePunchQuirkKodi.h
+@@ -23,6 +23,7 @@
+ 
+ #include "GStreamerCommon.h"
+ #include "GStreamerQuirks.h"
++#include "MediaPlayer.h"
+ #include <wtf/text/MakeString.h>
+ 
+ namespace WebCore {
+@@ -33,9 +34,16 @@ class GStreamerHolePunchQuirkKodi final
+ public:
+     const ASCIILiteral identifier() const final { return "KodiHolePunch"_s; }
+ 
+-    GstElement* createHolePunchVideoSink(bool, const MediaPlayer*) final
++    // kodivideosink names the page it plays for when it connects, so Kodi can tell the views' videos apart.
++    GstElement* createHolePunchVideoSink(bool, const MediaPlayer* player) final
+     {
+-        return makeGStreamerElement("kodivideosink"_s);
++        auto* videoSink = makeGStreamerElement("kodivideosink"_s);
++        if (!videoSink || !player || !gstObjectHasProperty(videoSink, "page-id"_s))
++            return videoSink;
++
++        if (auto pageIdentifier = player->pageIdentifier())
++            g_object_set(videoSink, "page-id", static_cast<guint64>(pageIdentifier->toUInt64()), nullptr);
++        return videoSink;
+     }
+ 
+     // Kodi's planes take the dma-bufs hardware decoders produce; video decoded into system memory is cheaper to draw with GL.

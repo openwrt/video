@@ -1,0 +1,55 @@
+From 942436fff915b94fa28aa2c8ca0c75ecb8cf0c4e Mon Sep 17 00:00:00 2001
+From: Daniel Golle <daniel@makrotopia.org>
+Date: Thu, 24 Dec 2026 03:46:51 +0000
+Subject: [PATCH] [WPE] Remote control Play/Pause key is Unidentified
+
+Reviewed by NOBODY (OOPS!).
+
+Linux reports the Play/Pause key of a remote control as KEY_PLAYPAUSE,
+and a keymap that gives it its own keysym maps it to XF86MediaPlayPause.
+The WPE key tables have no entry for that keysym, so the keydown carries
+the key value "Unidentified" and keyCode 0, while its code attribute is
+already "MediaPlayPause".
+
+XF86MediaPlayPause now gives the key value "MediaPlayPause", which the
+UI Events key values specification defines for this key, and
+VK_MEDIA_PLAY_PAUSE.
+
+XF86MediaPlayPause is an evdev range keysym, which WPEKeysyms.h does not
+define. WPE Platform takes it from libxkbcommon, which defines
+XKB_KEY_XF86MediaPlayPause since version 1.13.0, so the cases are built
+only where the installed libxkbcommon has it.
+
+* Source/WebKit/Shared/wpe/WebKeyboardEventWPE.cpp:
+(WebKit::WebKeyboardEvent::keyValueStringForWPEKeyval):
+(WebKit::WebKeyboardEvent::windowsKeyCodeForWPEKeyval):
+---
+ Source/WebKit/Shared/wpe/WebKeyboardEventWPE.cpp | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+--- a/Source/WebKit/Shared/wpe/WebKeyboardEventWPE.cpp
++++ b/Source/WebKit/Shared/wpe/WebKeyboardEventWPE.cpp
+@@ -346,7 +346,10 @@ String WebKeyboardEvent::keyValueStringF
+         return "MediaPause"_s;
+     case WPE_KEY_AudioPlay:
+         return "MediaPlay"_s;
+-    // MediaPlayPause
++#if defined(XKB_KEY_XF86MediaPlayPause)
++    case XKB_KEY_XF86MediaPlayPause:
++        return "MediaPlayPause"_s;
++#endif
+     case WPE_KEY_AudioRecord:
+         return "MediaRecord"_s;
+     case WPE_KEY_AudioRewind:
+@@ -1193,7 +1196,10 @@ int32_t WebKeyboardEvent::windowsKeyCode
+         return VK_MEDIA_PREV_TRACK; // (B1) Windows 2000/XP: Previous Track key
+     case WPE_KEY_AudioStop:
+         return VK_MEDIA_STOP; // (B2) Windows 2000/XP: Stop Media key
+-        // VK_MEDIA_PLAY_PAUSE (B3) Windows 2000/XP: Play/Pause Media key
++#if defined(XKB_KEY_XF86MediaPlayPause)
++    case XKB_KEY_XF86MediaPlayPause:
++        return VK_MEDIA_PLAY_PAUSE; // (B3) Windows 2000/XP: Play/Pause Media key
++#endif
+         // VK_LAUNCH_MAIL (B4) Windows 2000/XP: Start Mail key
+     case WPE_KEY_AudioMedia:
+         return VK_MEDIA_LAUNCH_MEDIA_SELECT; // (B5) Windows 2000/XP: Select Media key

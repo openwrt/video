@@ -1,4 +1,4 @@
-From 3b02df287fa287e43ae02dd2e73af6b42102fb52 Mon Sep 17 00:00:00 2001
+From 4d849a756a8d5d9fd23a8fc34f990463f765c282 Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Tue, 10 Nov 2026 16:15:50 +0200
 Subject: [PATCH] [EME] Decode external CDM video into dma-bufs
@@ -18,7 +18,10 @@ before each CDM call it takes buffers from a pool and hands them to
 the CdmAdapter as the call's video output, whose Allocate() gives them
 to whichever CDM thread asks for picture memory during the call.
 The CDM thus decodes straight into the dma-buf, and for NV12 the chroma
-planes are interleaved behind the picture.
+planes are interleaved behind the picture. The decoder asks downstream
+once with both formats and takes YUV420 where the sink takes it and
+NV12 otherwise, since a hole-punch sink reads a refused query as the
+whole output refused.
 
 The CDM keeps pictures across calls and returns them later, so the
 decoder registers every picture it hands out and takes the returned
@@ -166,10 +169,10 @@ drops frames later than its max-lateness.
 ---
  .../gstreamer/eme/CDMProxyExternalCDM.cpp     |    4 +-
  .../gstreamer/eme/CDMProxyExternalCDM.h       |    4 +-
- ...WebKitExternalCDMVideoDecoderGStreamer.cpp | 1306 +++++++++++++++--
+ ...WebKitExternalCDMVideoDecoderGStreamer.cpp | 1333 +++++++++++++++--
  .../eme/cdm/media/cdm/cdm_adapter.cc          |   21 +-
  .../gstreamer/eme/cdm/media/cdm/cdm_adapter.h |   16 +-
- 5 files changed, 1254 insertions(+), 97 deletions(-)
+ 5 files changed, 1281 insertions(+), 97 deletions(-)
 
 --- a/Source/WebCore/platform/graphics/gstreamer/eme/CDMProxyExternalCDM.cpp
 +++ b/Source/WebCore/platform/graphics/gstreamer/eme/CDMProxyExternalCDM.cpp
@@ -647,7 +650,7 @@ drops frames later than its max-lateness.
  static void attachCDMProxyFromContext(WebKitExternalCDMVideoDecoder* self)
  {
      auto* priv = self->priv;
-@@ -358,51 +724,190 @@ static bool ensureDecoder(WebKitExternal
+@@ -358,51 +724,217 @@ static bool ensureDecoder(WebKitExternal
      return true;
  }
  
@@ -695,89 +698,116 @@ drops frames later than its max-lateness.
 +    priv->dmaHeapAllocator = createDmaHeapAllocator(heap->device);
 +    priv->sinkHeldFrames = heap->heldFrames;
 +    return !!priv->dmaHeapAllocator;
- }
- 
--static GstVideoCodecFrame* takePendingFrame(WebKitExternalCDMVideoDecoder* self, int64_t timestampUs)
++}
++
++struct DmaBufCandidate {
++    GstVideoFormat format;
++    size_t chromaSize;
++    GstVideoInfoDmaDrm drmInfo;
++    GRefPtr<GstCaps> caps;
++};
++
++static std::optional<DmaBufCandidate> dmaBufCandidate(WebKitExternalCDMVideoDecoder* self, GstVideoFormat format, const cdm::Size& size, size_t lumaStride)
++{
++    auto* priv = self->priv;
++    size_t chromaSize = 0;
++
++    if (format == GST_VIDEO_FORMAT_NV12) {
++        size_t chromaWidth = (size.width + 1) / 2;
++        size_t chromaHeight = (size.height + 1) / 2;
++        if (lumaStride < 2 * chromaWidth)
++            return std::nullopt;
++        chromaSize = lumaStride * chromaHeight;
++    }
++
++    GstVideoInfoDmaDrm drmInfo;
++    guint64 modifier = 0;
++    gst_video_info_dma_drm_init(&drmInfo);
++    if (!gst_video_info_set_format(&drmInfo.vinfo, format, size.width, size.height))
++        return std::nullopt;
++    if (priv->inputState) {
++        drmInfo.vinfo.fps_n = priv->inputState->info.fps_n;
++        drmInfo.vinfo.fps_d = priv->inputState->info.fps_d;
++        drmInfo.vinfo.par_n = priv->inputState->info.par_n;
++        drmInfo.vinfo.par_d = priv->inputState->info.par_d;
++        drmInfo.vinfo.colorimetry = priv->inputState->info.colorimetry;
++        drmInfo.vinfo.chroma_site = priv->inputState->info.chroma_site;
++    }
++    drmInfo.drm_fourcc = gst_video_dma_drm_format_from_gst_format(format, &modifier);
++    drmInfo.drm_modifier = modifier;
++    if (!drmInfo.drm_fourcc)
++        return std::nullopt;
++
++    GRefPtr<GstCaps> caps = adoptGRef(gst_video_info_dma_drm_to_caps(&drmInfo));
++    if (!caps)
++        return std::nullopt;
++    return DmaBufCandidate { format, chromaSize, drmInfo, WTF::move(caps) };
++}
++
 +// The picture stays in the dma-buf the CDM decoded into: as YUV420 where the sink takes three planes, or
 +// as NV12 with the chroma planes interleaved behind it, which is what Rockchip's VOP2 planes scan out.
++// One query carries every candidate: a hole-punch sink reads a refused query as the decoder's whole output.
 +static bool setDmaBufOutputState(WebKitExternalCDMVideoDecoder* self, const cdm::Size& size, uint32_t capacity, size_t lumaStride)
- {
-+    static constexpr std::array<GstVideoFormat, 2> candidates = { GST_VIDEO_FORMAT_I420, GST_VIDEO_FORMAT_NV12 };
-     auto* decoder = GST_VIDEO_DECODER(self);
++{
++    static constexpr std::array<GstVideoFormat, 2> formats = { GST_VIDEO_FORMAT_I420, GST_VIDEO_FORMAT_NV12 };
++    auto* decoder = GST_VIDEO_DECODER(self);
 +    auto* priv = self->priv;
 +
 +    if (!ensureDmaHeapAllocator(self))
 +        return false;
 +
++    Vector<DmaBufCandidate, formats.size()> candidates;
++    GRefPtr<GstCaps> filter = adoptGRef(gst_caps_new_empty());
++    for (auto format : formats) {
++        auto candidate = dmaBufCandidate(self, format, size, lumaStride);
++        if (!candidate)
++            continue;
++        gst_caps_append(filter.get(), gst_caps_copy(candidate->caps.get()));
++        candidates.append(WTF::move(*candidate));
++    }
++    if (candidates.isEmpty())
++        return false;
++
++    GRefPtr<GstCaps> peerCaps = adoptGRef(gst_pad_peer_query_caps(GST_VIDEO_DECODER_SRC_PAD(decoder), filter.get()));
++    auto index = candidates.findIf([&peerCaps](const auto& candidate) {
++        return peerCaps && gst_caps_can_intersect(peerCaps.get(), candidate.caps.get());
++    });
++    if (index == notFound) {
++        GST_DEBUG_OBJECT(self, "downstream refuses %" GST_PTR_FORMAT, filter.get());
++        return false;
++    }
++    auto& candidate = candidates[index];
++
 +    // The interleaved chroma plane starts on the page after the CDM's picture, an offset that meets any
 +    // plane alignment an importer asks for.
 +    size_t pictureSize = roundUpToMultipleOf(pageSize(), static_cast<size_t>(capacity));
-+    size_t chromaWidth = (size.width + 1) / 2;
-+    size_t chromaHeight = (size.height + 1) / 2;
-+
-+    for (auto candidate : candidates) {
-+        size_t chromaSize = 0;
-+        if (candidate == GST_VIDEO_FORMAT_NV12) {
-+            if (lumaStride < 2 * chromaWidth)
-+                continue;
-+            chromaSize = lumaStride * chromaHeight;
-+        }
-+
-+        GstVideoInfoDmaDrm drmInfo;
-+        guint64 modifier = 0;
-+        gst_video_info_dma_drm_init(&drmInfo);
-+        if (!gst_video_info_set_format(&drmInfo.vinfo, candidate, size.width, size.height))
-+            continue;
-+        if (priv->inputState) {
-+            drmInfo.vinfo.fps_n = priv->inputState->info.fps_n;
-+            drmInfo.vinfo.fps_d = priv->inputState->info.fps_d;
-+            drmInfo.vinfo.par_n = priv->inputState->info.par_n;
-+            drmInfo.vinfo.par_d = priv->inputState->info.par_d;
-+            drmInfo.vinfo.colorimetry = priv->inputState->info.colorimetry;
-+            drmInfo.vinfo.chroma_site = priv->inputState->info.chroma_site;
-+        }
-+        drmInfo.drm_fourcc = gst_video_dma_drm_format_from_gst_format(candidate, &modifier);
-+        drmInfo.drm_modifier = modifier;
-+        if (!drmInfo.drm_fourcc)
-+            continue;
-+
-+        GRefPtr<GstCaps> caps = adoptGRef(gst_video_info_dma_drm_to_caps(&drmInfo));
-+        if (!caps)
-+            continue;
-+        GRefPtr<GstCaps> peerCaps = adoptGRef(gst_pad_peer_query_caps(GST_VIDEO_DECODER_SRC_PAD(decoder), caps.get()));
-+        if (!peerCaps || gst_caps_is_empty(peerCaps.get())) {
-+            GST_DEBUG_OBJECT(self, "downstream refuses %" GST_PTR_FORMAT, caps.get());
-+            continue;
-+        }
-+
-+        GstMemory* memory = gst_allocator_alloc(priv->dmaHeapAllocator.get(), pictureSize + chromaSize, nullptr);
-+        if (!memory) {
-+            GST_WARNING_OBJECT(self, "cannot allocate a %" G_GSIZE_FORMAT " byte dma-buf", pictureSize + chromaSize);
-+            return false;
-+        }
-+        gst_memory_unref(memory);
-+
-+        GstVideoCodecState* state = gst_video_decoder_set_output_state(decoder, candidate, size.width, size.height, priv->inputState);
-+        state->info.colorimetry = drmInfo.vinfo.colorimetry;
-+        state->info.chroma_site = drmInfo.vinfo.chroma_site;
-+        if (state->caps)
-+            gst_caps_unref(state->caps);
-+        state->caps = caps.leakRef();
-+        gst_video_codec_state_unref(state);
-+
-+        GST_DEBUG_OBJECT(self, "output %s %dx%d in dma-bufs", gst_video_format_to_string(candidate), size.width, size.height);
-+        priv->dmaBufFormat = candidate;
-+        priv->dmaBufPictureSize = pictureSize;
-+        priv->dmaBufSize = pictureSize + chromaSize;
-+        priv->reservedBuffers.clear();
-+        return true;
++    GstMemory* memory = gst_allocator_alloc(priv->dmaHeapAllocator.get(), pictureSize + candidate.chromaSize, nullptr);
++    if (!memory) {
++        GST_WARNING_OBJECT(self, "cannot allocate a %" G_GSIZE_FORMAT " byte dma-buf", pictureSize + candidate.chromaSize);
++        return false;
 +    }
-+    return false;
-+}
++    gst_memory_unref(memory);
 +
++    GstVideoCodecState* state = gst_video_decoder_set_output_state(decoder, candidate.format, size.width, size.height, priv->inputState);
++    state->info.colorimetry = candidate.drmInfo.vinfo.colorimetry;
++    state->info.chroma_site = candidate.drmInfo.vinfo.chroma_site;
++    if (state->caps)
++        gst_caps_unref(state->caps);
++    state->caps = candidate.caps.leakRef();
++    gst_video_codec_state_unref(state);
++
++    GST_DEBUG_OBJECT(self, "output %s %dx%d in dma-bufs", gst_video_format_to_string(candidate.format), size.width, size.height);
++    priv->dmaBufFormat = candidate.format;
++    priv->dmaBufPictureSize = pictureSize;
++    priv->dmaBufSize = pictureSize + candidate.chromaSize;
++    priv->reservedBuffers.clear();
++    return true;
+ }
+ 
+-static GstVideoCodecFrame* takePendingFrame(WebKitExternalCDMVideoDecoder* self, int64_t timestampUs)
 +static bool ensureOutputState(WebKitExternalCDMVideoDecoder* self, GstVideoFormat format, const cdm::Size& size, uint32_t capacity, size_t lumaStride)
-+{
-+    auto* decoder = GST_VIDEO_DECODER(self);
+ {
+     auto* decoder = GST_VIDEO_DECODER(self);
 +    auto* priv = self->priv;
 +
 +    if (priv->outputCdmFormat == format && priv->outputSize.width == size.width && priv->outputSize.height == size.height)
@@ -860,7 +890,7 @@ drops frames later than its max-lateness.
  static GstBuffer* wrapCdmBuffer(CdmBufferPtr&& cdmBuffer, media::CdmVideoFrame& cdmFrame, GstVideoFormat format)
  {
      gsize offsets[GST_VIDEO_MAX_PLANES] = { cdmFrame.PlaneOffset(cdm::kYPlane), cdmFrame.PlaneOffset(cdm::kUPlane), cdmFrame.PlaneOffset(cdm::kVPlane), 0 };
-@@ -451,9 +956,229 @@ static GstFlowReturn copyToOutputBuffer(
+@@ -451,9 +983,229 @@ static GstFlowReturn copyToOutputBuffer(
      return copied ? GST_FLOW_OK : GST_FLOW_ERROR;
  }
  
@@ -1091,7 +1121,7 @@ drops frames later than its max-lateness.
      GstVideoFormat format = videoFormatFromCdm(cdmFrame.Format());
      auto size = cdmFrame.Size();
  
-@@ -462,30 +1187,52 @@ static GstFlowReturn pushDecodedFrame(We
+@@ -462,30 +1214,52 @@ static GstFlowReturn pushDecodedFrame(We
          return GST_FLOW_ERROR;
      }
  
@@ -1158,7 +1188,7 @@ drops frames later than its max-lateness.
  }
  
  static GstFlowReturn decodeFrame(WebKitExternalCDMVideoDecoder* self, const CDMProxyExternalCDM::cencDecryptContext* input)
-@@ -493,9 +1240,12 @@ static GstFlowReturn decodeFrame(WebKitE
+@@ -493,9 +1267,12 @@ static GstFlowReturn decodeFrame(WebKitE
      auto* priv = self->priv;
      media::CdmVideoFrame cdmFrame;
  
@@ -1173,7 +1203,7 @@ drops frames later than its max-lateness.
  
      switch (status) {
      case cdm::kSuccess:
-@@ -506,7 +1256,10 @@ static GstFlowReturn decodeFrame(WebKitE
+@@ -506,7 +1283,10 @@ static GstFlowReturn decodeFrame(WebKitE
          GST_ELEMENT_ERROR(self, STREAM, DECRYPT_NOKEY, ("No key found, decryption failed"), (nullptr));
          return GST_FLOW_CUSTOM_ERROR;
      default:
@@ -1184,7 +1214,7 @@ drops frames later than its max-lateness.
          return ret;
      }
  }
-@@ -515,7 +1268,11 @@ static GstFlowReturn drainOneFrame(WebKi
+@@ -515,7 +1295,11 @@ static GstFlowReturn drainOneFrame(WebKi
  {
      media::CdmVideoFrame cdmFrame;
  
@@ -1197,7 +1227,7 @@ drops frames later than its max-lateness.
      CdmBufferPtr cdmBuffer(cdmFrame.FrameBuffer());
      isDrained = status != cdm::kSuccess;
      if (isDrained)
-@@ -537,14 +1294,254 @@ static GstFlowReturn drainFrames(WebKitE
+@@ -537,14 +1321,254 @@ static GstFlowReturn drainFrames(WebKitE
      return ret;
  }
  
@@ -1455,7 +1485,7 @@ drops frames later than its max-lateness.
          if (priv->client->isAborting())
              return GST_FLOW_FLUSHING;
          GST_ELEMENT_ERROR(self, STREAM, FAILED, ("CDMProxy was not retrieved in time"), (nullptr));
-@@ -553,36 +1550,30 @@ static GstFlowReturn handleFrame(GstVide
+@@ -553,36 +1577,30 @@ static GstFlowReturn handleFrame(GstVide
  
      WebKitMediaCommonEncryptionSampleInfo sampleInfo;
      if (auto* protectionMeta = reinterpret_cast<GstProtectionMeta*>(gst_buffer_get_protection_meta(frame->input_buffer))) {
@@ -1503,7 +1533,7 @@ drops frames later than its max-lateness.
          if (priv->client->isAborting())
              return GST_FLOW_FLUSHING;
          if (result == DecryptionResult::NoKey) {
-@@ -593,14 +1584,47 @@ static GstFlowReturn handleFrame(GstVide
+@@ -593,14 +1611,47 @@ static GstFlowReturn handleFrame(GstVide
          return GST_FLOW_ERROR;
      }
  
@@ -1521,7 +1551,9 @@ drops frames later than its max-lateness.
 +    auto* self = WEBKIT_EXTERNAL_CDM_VIDEO_DECODER(decoder);
 +    auto job = makeUnique<ExternalCDMDecodeJob>();
 +    job->frame = frame;
-+
+ 
+-    gst_video_codec_frame_unref(frame);
+-    return decodeFrame(self, &input.context);
 +    GST_VIDEO_DECODER_STREAM_UNLOCK(decoder);
 +    GstFlowReturn ret = prepareDecodeJob(self, job);
 +    if (job && job->frame)
@@ -1530,9 +1562,7 @@ drops frames later than its max-lateness.
 +    GST_VIDEO_DECODER_STREAM_LOCK(decoder);
 +    return ret;
 +}
- 
--    gst_video_codec_frame_unref(frame);
--    return decodeFrame(self, &input.context);
++
 +// Waits until every picture the CDM still holds is pushed, and leaves both threads idle.
 +static GstFlowReturn drainCdm(WebKitExternalCDMVideoDecoder* self)
 +{
@@ -1558,7 +1588,7 @@ drops frames later than its max-lateness.
  }
  
  static gboolean setFormat(GstVideoDecoder* decoder, GstVideoCodecState* state)
-@@ -629,10 +1653,10 @@ static gboolean setFormat(GstVideoDecode
+@@ -629,10 +1680,10 @@ static gboolean setFormat(GstVideoDecode
  
      GST_DEBUG_OBJECT(self, "input %" GST_PTR_FORMAT, state->caps);
  
@@ -1573,7 +1603,7 @@ drops frames later than its max-lateness.
  
      priv->config = config;
      priv->isAvc = isAvc;
-@@ -643,13 +1667,64 @@ static gboolean setFormat(GstVideoDecode
+@@ -643,13 +1694,64 @@ static gboolean setFormat(GstVideoDecode
      return TRUE;
  }
  
@@ -1639,7 +1669,7 @@ drops frames later than its max-lateness.
  }
  
  static gboolean flush(GstVideoDecoder* decoder)
-@@ -657,20 +1732,42 @@ static gboolean flush(GstVideoDecoder* d
+@@ -657,20 +1759,42 @@ static gboolean flush(GstVideoDecoder* d
      auto* self = WEBKIT_EXTERNAL_CDM_VIDEO_DECODER(decoder);
      auto* priv = self->priv;
  
@@ -1683,7 +1713,7 @@ drops frames later than its max-lateness.
  
      deinitializeDecoder(self);
      priv->adapter = nullptr;
-@@ -678,6 +1775,21 @@ static gboolean stop(GstVideoDecoder* de
+@@ -678,6 +1802,21 @@ static gboolean stop(GstVideoDecoder* de
          gst_video_codec_state_unref(priv->inputState);
          priv->inputState = nullptr;
      }
@@ -1705,7 +1735,7 @@ drops frames later than its max-lateness.
      return TRUE;
  }
  
-@@ -724,9 +1836,15 @@ static gboolean sinkEvent(GstVideoDecode
+@@ -724,9 +1863,15 @@ static gboolean sinkEvent(GstVideoDecode
          break;
      }
      case GST_EVENT_FLUSH_STOP: {
@@ -1724,7 +1754,7 @@ drops frames later than its max-lateness.
      }
      default:
          break;
-@@ -738,27 +1856,22 @@ static gboolean sinkEvent(GstVideoDecode
+@@ -738,27 +1883,22 @@ static gboolean sinkEvent(GstVideoDecode
  static GstStateChangeReturn changeState(GstElement* element, GstStateChange transition)
  {
      auto* self = WEBKIT_EXTERNAL_CDM_VIDEO_DECODER(element);
@@ -1760,7 +1790,7 @@ drops frames later than its max-lateness.
  }
  
  static void setContext(GstElement* element, GstContext* context)
-@@ -767,6 +1880,14 @@ static void setContext(GstElement* eleme
+@@ -767,6 +1907,14 @@ static void setContext(GstElement* eleme
  
      if (gst_context_has_context_type(context, "drm-cdm-proxy"))
          attachCDMProxyFromContext(WEBKIT_EXTERNAL_CDM_VIDEO_DECODER(element));
@@ -1775,7 +1805,7 @@ drops frames later than its max-lateness.
  }
  
  static void constructed(GObject* object)
-@@ -775,8 +1896,11 @@ static void constructed(GObject* object)
+@@ -775,8 +1923,11 @@ static void constructed(GObject* object)
  
      auto* self = WEBKIT_EXTERNAL_CDM_VIDEO_DECODER(object);
      self->priv->client = makeUnique<ExternalCDMVideoDecoderClient>(self);

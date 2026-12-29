@@ -1,8 +1,7 @@
-From 8f8abee96d76bb59dfd633a27381e9e4ed0c3e58 Mon Sep 17 00:00:00 2001
+From 9c8a840e019f9902714e293bb254e920abe1e0e6 Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Mon, 30 Nov 2026 20:28:53 +0000
-Subject: [PATCH] [WPE] Remote control OK and Select keys are Unidentified Need
- the bug URL (OOPS!).
+Subject: [PATCH] [WPE] Remote control OK and Select keys are Unidentified
 
 Reviewed by NOBODY (OOPS!).
 

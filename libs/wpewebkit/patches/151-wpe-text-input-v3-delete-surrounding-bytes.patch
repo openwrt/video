@@ -1,8 +1,8 @@
-From e7925a300efb9ee2ccfbdf01414f66f489efec75 Mon Sep 17 00:00:00 2001
+From 855fbe6d27037f02c69203c0390ff64ae6bf1371 Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Sun, 6 Dec 2026 01:39:55 +0000
 Subject: [PATCH] [WPE] Wayland text-input-v3 surrounding text deletions are
- counted in bytes, but are used as UTF-16 code units Need the bug URL (OOPS!).
+ counted in bytes, but are used as UTF-16 code units
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
