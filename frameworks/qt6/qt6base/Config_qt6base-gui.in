@@ -1,6 +1,6 @@
+# No "depends on PACKAGE_qt6base-gui": recursive through libdrm of eglfs and linuxfb
 config BUILD_qt6base-gui_DRM
     bool "Include DRM support"
-    depends on PACKAGE_qt6base-gui
     default y
 
 config BUILD_qt6base-gui_UDEV
