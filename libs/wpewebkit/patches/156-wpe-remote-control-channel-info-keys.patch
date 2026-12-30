@@ -1,0 +1,79 @@
+From 85e9223397ad72a740b998ddd58925d960f3b9af Mon Sep 17 00:00:00 2001
+From: Daniel Golle <daniel@makrotopia.org>
+Date: Sun, 27 Dec 2026 12:53:10 +0000
+Subject: [PATCH] [WPE] Remote control channel and info keys are Unidentified
+
+Reviewed by NOBODY (OOPS!).
+
+Linux reports the channel up, channel down and info keys of a remote
+control as KEY_CHANNELUP, KEY_CHANNELDOWN and KEY_INFO, which
+xkeyboard-config maps to the keysyms XF86ChannelUp, XF86ChannelDown and
+XF86Info. The WPE key tables have no entry for them, so the keydown
+carries the key value "Unidentified" and keyCode 0.
+
+The keysyms now give the key values "ChannelUp", "ChannelDown" and
+"Info", which the UI Events key values specification defines for these
+keys. Their keyCode is taken from the TV key codes the table already
+uses for the colour, record and subtitle keys: 0x1AB, 0x1AC and 0x1C9,
+which are also the values Tizen TV documents for ChannelUp, ChannelDown
+and Info next to 403 (0x193) for the red key and 416 (0x1A0) for record.
+
+These are evdev range keysyms, which WPEKeysyms.h does not define. WPE
+Platform takes them from libxkbcommon, which defines them since version
+1.1.0, so the cases are built only where the installed libxkbcommon has
+them.
+
+* Source/WebKit/Shared/wpe/WebKeyboardEventWPE.cpp:
+(WebKit::WebKeyboardEvent::keyValueStringForWPEKeyval):
+(WebKit::WebKeyboardEvent::windowsKeyCodeForWPEKeyval):
+---
+ .../WebKit/Shared/wpe/WebKeyboardEventWPE.cpp | 22 +++++++++++++++++--
+ 1 file changed, 20 insertions(+), 2 deletions(-)
+
+--- a/Source/WebKit/Shared/wpe/WebKeyboardEventWPE.cpp
++++ b/Source/WebKit/Shared/wpe/WebKeyboardEventWPE.cpp
+@@ -330,8 +330,12 @@ String WebKeyboardEvent::keyValueStringF
+     case WPE_KEY_Stop:
+         return "BrowserStop"_s;
+ 
+-    // ChannelDown.
+-    // ChannelUp.
++#if defined(XKB_KEY_XF86ChannelUp)
++    case XKB_KEY_XF86ChannelDown:
++        return "ChannelDown"_s;
++    case XKB_KEY_XF86ChannelUp:
++        return "ChannelUp"_s;
++#endif
+     case WPE_KEY_Close:
+         return "Close"_s;
+     case WPE_KEY_MailForward:
+@@ -382,6 +386,10 @@ String WebKeyboardEvent::keyValueStringF
+         return "ColorF3Blue"_s;
+     case WPE_KEY_Display:
+         return "DisplaySwap"_s;
++#if defined(XKB_KEY_XF86Info)
++    case XKB_KEY_XF86Info:
++        return "Info"_s;
++#endif
+     case WPE_KEY_Video:
+         return "OnDemand"_s;
+     case WPE_KEY_Subtitle:
+@@ -1322,8 +1330,18 @@ int32_t WebKeyboardEvent::windowsKeyCode
+         return 0x199; // Toggle power state
+     case WPE_KEY_AudioRecord:
+         return 0x1A0; // Initiate or resume recording of currently selected media
++#if defined(XKB_KEY_XF86ChannelUp)
++    case XKB_KEY_XF86ChannelUp:
++        return 0x1AB; // Select next (numerically or logically) higher channel
++    case XKB_KEY_XF86ChannelDown:
++        return 0x1AC; // Select next (numerically or logically) lower channel
++#endif
+     case WPE_KEY_Display:
+         return 0x1BC; // Swap video sources
++#if defined(XKB_KEY_XF86Info)
++    case XKB_KEY_XF86Info:
++        return 0x1C9; // Toggle display of information about currently selected context or media
++#endif
+     case WPE_KEY_Subtitle:
+         return 0x1CC; // Toggle display of subtitles, if available
+     case WPE_KEY_Video:

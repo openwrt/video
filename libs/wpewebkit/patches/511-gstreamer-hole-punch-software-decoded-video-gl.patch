@@ -1,4 +1,4 @@
-From fa9e0048e75e9dee7271aa00710a3fbf39ee5244 Mon Sep 17 00:00:00 2001
+From 29f641d6c92b24aba551ed734d41604d751bed23 Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Tue, 10 Nov 2026 11:21:31 +0200
 Subject: [PATCH] [GStreamer] Let a hole-punch quirk leave software-decoded
@@ -12,22 +12,24 @@ now ask for that: the player then hands playbin a bin holding the
 hole-punch sink and creates the GL sink next to it. When a decoder is
 added whose source pad offers no memory:DMABuf caps, the player puts the
 GL sink into the bin in place of the hole-punch sink and stops punching
-the hole. A decoder whose source pad offers both chooses per stream, so
-for it the player makes the same swap when the first caps it sends are
-in system memory; those caps leave the decoder before decodebin exposes
-its pad, while playbin still holds the bin unlinked. playbin and
+the hole. A pipeline built anew for the player, such as the one MSE
+builds again after the end of the stream, starts with the hole-punch
+sink again. A decoder whose source pad offers both chooses per stream,
+so for it the player makes the same swap when the first caps it sends
+are in system memory; those caps leave the decoder before decodebin
+exposes its pad, while playbin still holds the bin unlinked. playbin and
 playbin3 both keep the video sink they were given for the whole stream,
 and the decoder negotiates its output only after it has been added, so
 on either the decoder's output meets the GL sink. The Kodi quirk asks
 for it, so that video the Widevine CDM or another software decoder puts
 out is drawn with GL while hardware-decoded video stays on Kodi's plane.
 ---
- .../gstreamer/MediaPlayerPrivateGStreamer.cpp | 192 ++++++++++++++++--
+ .../gstreamer/MediaPlayerPrivateGStreamer.cpp | 194 ++++++++++++++++--
  .../gstreamer/MediaPlayerPrivateGStreamer.h   |  12 ++
  .../gstreamer/GStreamerHolePunchQuirkKodi.h   |   3 +
  .../platform/gstreamer/GStreamerQuirks.cpp    |   5 +
  .../platform/gstreamer/GStreamerQuirks.h      |   2 +
- 5 files changed, 192 insertions(+), 22 deletions(-)
+ 5 files changed, 194 insertions(+), 22 deletions(-)
 
 --- a/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.cpp
 +++ b/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.cpp
@@ -195,7 +197,7 @@ out is drawn with GL while hardware-decoded video stays on Kodi's plane.
  void MediaPlayerPrivateGStreamer::pushNextHolePunchBuffer(IsInitialBuffer isInitialBuffer)
  {
      ASSERT(isHolePunchRenderingEnabled());
-@@ -4601,6 +4733,31 @@ bool MediaPlayerPrivateGStreamer::should
+@@ -4601,8 +4733,35 @@ bool MediaPlayerPrivateGStreamer::should
      return isHolePunchRenderingEnabled();
  }
  
@@ -226,8 +228,12 @@ out is drawn with GL while hardware-decoded video stays on Kodi's plane.
 +
  GstElement* MediaPlayerPrivateGStreamer::createVideoSink()
  {
++    m_hasLeftHolePunch = false;
++
      acceleratedRenderingStateChanged();
-@@ -4610,27 +4767,9 @@ GstElement* MediaPlayerPrivateGStreamer:
+ 
+     // Ensure the sink has the some additional properties configured, such as max-lateness and qos.
+@@ -4610,27 +4769,9 @@ GstElement* MediaPlayerPrivateGStreamer:
          if (!m_videoSink || isMediaStreamPlayer())
              return;
  
@@ -258,7 +264,7 @@ out is drawn with GL while hardware-decoded video stays on Kodi's plane.
      });
  
      RefPtr player = m_player.get();
-@@ -4648,8 +4787,17 @@ GstElement* MediaPlayerPrivateGStreamer:
+@@ -4648,8 +4789,17 @@ GstElement* MediaPlayerPrivateGStreamer:
  
      if (isHolePunchRenderingEnabled()) {
          m_videoSink = createHolePunchVideoSink();

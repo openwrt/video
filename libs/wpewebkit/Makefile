@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=wpewebkit
 PKG_VERSION:=2.54.3
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.xz
 PKG_SOURCE_URL:=https://wpewebkit.org/releases
@@ -30,7 +30,6 @@ CMAKE_OPTIONS += \
 	-DBWRAP_EXECUTABLE=/usr/bin/bwrap \
 	-DDBUS_PROXY_EXECUTABLE=/usr/bin/xdg-dbus-proxy \
 	-DGLIB_COMPILE_RESOURCES_EXECUTABLE="$(STAGING_DIR_HOSTPKG)/bin/glib-compile-resources" \
-	-DENABLE_ACCESSIBILITY=OFF \
 	-DENABLE_API_TESTS=OFF \
 	-DENABLE_BUBBLEWRAP_SANDBOX=ON \
 	-DENABLE_INTROSPECTION=OFF \
@@ -68,7 +67,15 @@ define Package/libwpewebkit
   CATEGORY:=Libraries
   TITLE:=WPEWebKit Library
   URL:=https://wpewebkit.org
-  DEPENDS:=+bubblewrap +glib2 +gst1-mod-autodetect +gst1-mod-opengl \
+  DEPENDS:=+bubblewrap +glib2 +gst1-libav +gst1-mod-app \
+	   +gst1-mod-audioconvert +gst1-mod-audiofx +gst1-mod-audioparsers \
+	   +gst1-mod-audioresample +gst1-mod-autodetect +gst1-mod-gio \
+	   +gst1-mod-interleave +gst1-mod-isomp4 +gst1-mod-matroska \
+	   +gst1-mod-opengl +gst1-mod-opus +gst1-mod-opusparse \
+	   +gst1-mod-playback +gst1-mod-subenc +gst1-mod-typefindfunctions \
+	   +gst1-mod-v4l2codecs +gst1-mod-video4linux2 \
+	   +gst1-mod-videoconvertscale +gst1-mod-videoparsersbad \
+	   +gst1-mod-volume \
 	   +harfbuzz +icu-full-data +libatomic +libepoxy +libgcrypt \
 	   +libgst1allocators +libgst1app +libgst1audio +libgst1fft \
 	   +libgst1gl +libgst1pbutils +libgst1tag +libgst1transcoder \

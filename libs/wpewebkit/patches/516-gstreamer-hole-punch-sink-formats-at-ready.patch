@@ -1,0 +1,199 @@
+From 0ac3768bfce532814fc4e9b9edd49bb36183bca1 Mon Sep 17 00:00:00 2001
+From: Daniel Golle <daniel@makrotopia.org>
+Date: Thu, 17 Dec 2026 14:40:48 +0000
+Subject: [PATCH] [GStreamer] Let a hole-punch sink learn its formats before
+ decoders exist
+
+A hole-punch sink that asks its compositor at READY which formats its
+display plane takes, such as kodivideosink, answers caps queries with
+its template caps until then. Legacy playbin brings its video sink to
+READY before it plugs any decoder, but playbin3 does so only once a
+decoder has put out data, so a decoder may query the sink first and stay
+on a plane that cannot show its video. A quirk can now say that its sink
+learns its formats at READY. The player then brings that sink to READY
+the first time it raises each pipeline above READY, before any decoder
+exists, puts the GL sink in its place when the sink does not reach
+READY, and takes it back to NULL at teardown, since playbin3 leaves a
+sink it has not linked alone. The Kodi quirk asks for it, so Kodi's
+answer decides for every video: a video Kodi offers no plane to is drawn
+with GL. When the player leaves the hole punch, for whatever cause, it
+writes one line to stderr naming the element that made it leave and, for
+a decoder whose caps the sink refused, those caps.
+
+When the pipeline drops back to READY, playsink takes the sink to NULL
+and the next READY asks Kodi again. A redirect in regular playback that
+reuses the decoder after another video has taken the plane then ends
+in not-negotiated, because the decoder's output is checked against the
+sink only once.
+---
+ .../gstreamer/MediaPlayerPrivateGStreamer.cpp | 42 +++++++++++++++----
+ .../gstreamer/MediaPlayerPrivateGStreamer.h   |  4 +-
+ .../gstreamer/GStreamerHolePunchQuirkKodi.h   |  3 ++
+ .../platform/gstreamer/GStreamerQuirks.cpp    |  5 +++
+ .../platform/gstreamer/GStreamerQuirks.h      |  2 +
+ 5 files changed, 48 insertions(+), 8 deletions(-)
+
+--- a/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.cpp
++++ b/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.cpp
+@@ -268,6 +268,9 @@ void MediaPlayerPrivateGStreamer::tearDo
+     if (m_pipeline) {
+         unregisterPipeline(m_originalPipelineName);
+         gst_element_set_state(m_pipeline.get(), GST_STATE_NULL);
++        // playbin3 leaves the state of a video sink it has not linked yet alone.
++        if (m_hasActivatedHolePunchSink && !m_hasLeftHolePunch && m_videoSink)
++            gst_element_set_state(m_videoSink.get(), GST_STATE_NULL);
+ 
+         GRefPtr bus = adoptGRef(gst_pipeline_get_bus(GST_PIPELINE(m_pipeline.get())));
+         gst_bus_disable_sync_message_emission(bus.get());
+@@ -1236,6 +1239,9 @@ MediaPlayerPrivateGStreamer::ChangePipel
+     GST_DEBUG_OBJECT(pipeline(), "Changing state from %s to %s with %s pending", gst_state_get_name(currentState),
+         gst_state_get_name(newState), gst_state_get_name(pending));
+ 
++    if (newState >= GST_STATE_PAUSED)
++        activateHolePunchSinkBeforeDecoders();
++
+     change = gst_element_set_state(m_pipeline.get(), newState);
+     GST_DEBUG_OBJECT(pipeline(), "Changing state returned %s", gst_state_change_return_get_name(change));
+ 
+@@ -3921,28 +3927,27 @@ void MediaPlayerPrivateGStreamer::leaveH
+         if (player->m_hasLeftHolePunch)
+             return GST_PAD_PROBE_REMOVE;
+ 
++        GstCaps* caps;
+         if (GST_IS_QUERY(GST_PAD_PROBE_INFO_DATA(info))) {
+             auto* query = GST_PAD_PROBE_INFO_QUERY(info);
+             if (GST_QUERY_TYPE(query) != GST_QUERY_CAPS || !(GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_PUSH))
+                 return GST_PAD_PROBE_OK;
+ 
+-            GstCaps* filter;
+-            gst_query_parse_caps(query, &filter);
+-            if (!filter || player->holePunchSinkTakesAnyOf(filter))
++            gst_query_parse_caps(query, &caps);
++            if (!caps || player->holePunchSinkTakesAnyOf(caps))
+                 return GST_PAD_PROBE_OK;
+         } else {
+             auto* event = GST_PAD_PROBE_INFO_EVENT(info);
+             if (GST_EVENT_TYPE(event) != GST_EVENT_CAPS)
+                 return GST_PAD_PROBE_OK;
+ 
+-            GstCaps* caps;
+             gst_event_parse_caps(event, &caps);
+             if (capsFeaturesContainDMABuf(gst_caps_get_features(caps, 0)) && player->holePunchSinkTakesAnyOf(caps))
+                 return GST_PAD_PROBE_REMOVE;
+         }
+ 
+         GRefPtr decoder = adoptGRef(gst_pad_get_parent_element(pad.get()));
+-        player->leaveHolePunch(decoder.get());
++        player->leaveHolePunch(decoder.get(), caps);
+         return GST_PAD_PROBE_REMOVE;
+     });
+ 
+@@ -3950,12 +3955,34 @@ void MediaPlayerPrivateGStreamer::leaveH
+     m_decoderOutputMemoryProbe = WTF::move(probe);
+ }
+ 
+-void MediaPlayerPrivateGStreamer::leaveHolePunch(GstElement* decoder)
++// playbin3 brings its video sink to READY only once a decoder has put out data, possibly after the decoder asked it for caps.
++void MediaPlayerPrivateGStreamer::activateHolePunchSinkBeforeDecoders()
++{
++    if (m_hasActivatedHolePunchSink || !m_holePunchVideoSinkBin || m_hasLeftHolePunch)
++        return;
++
++    m_hasActivatedHolePunchSink = true;
++    if (!GStreamerQuirksManager::singleton().holePunchSinkLearnsFormatsAtReady())
++        return;
++
++    if (gst_element_set_state(m_videoSink.get(), GST_STATE_READY) != GST_STATE_CHANGE_FAILURE)
++        return;
++
++    GST_WARNING_OBJECT(pipeline(), "%" GST_PTR_FORMAT " did not reach READY", m_videoSink.get());
++    gst_element_set_state(m_videoSink.get(), GST_STATE_NULL);
++    leaveHolePunch(m_videoSink.get());
++}
++
++void MediaPlayerPrivateGStreamer::leaveHolePunch(GstElement* cause, GstCaps* refusedCaps)
+ {
+     if (m_hasLeftHolePunch.exchange(true))
+         return;
+ 
+-    GST_INFO_OBJECT(pipeline(), "The hole-punch sink does not take the output of %" GST_PTR_FORMAT ", its video is drawn with GL", decoder);
++    if (refusedCaps) {
++        GUniquePtr<char> refusedCapsString(gst_caps_to_string(refusedCaps));
++        WTFLogAlways("Leaving the hole punch for %s, the sink takes none of %s, its video is drawn with GL", GST_ELEMENT_NAME(cause), refusedCapsString.get());
++    } else
++        WTFLogAlways("Leaving the hole punch for %s, its video is drawn with GL", GST_ELEMENT_NAME(cause));
+     auto* bin = GST_BIN_CAST(m_holePunchVideoSinkBin.get());
+     GRefPtr binPad = adoptGRef(gst_element_get_static_pad(m_holePunchVideoSinkBin.get(), "sink"));
+     GRefPtr holePunchSinkPad = adoptGRef(gst_ghost_pad_get_target(GST_GHOST_PAD_CAST(binPad.get())));
+@@ -4882,6 +4909,7 @@ void MediaPlayerPrivateGStreamer::config
+ GstElement* MediaPlayerPrivateGStreamer::createVideoSink()
+ {
+     m_hasLeftHolePunch = false;
++    m_hasActivatedHolePunchSink = false;
+ 
+     acceleratedRenderingStateChanged();
+ 
+--- a/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.h
++++ b/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.h
+@@ -330,7 +330,8 @@ protected:
+     void leaveHolePunchForSoftwareDecoder(GstElement* decoder);
+     bool holePunchSinkTakesAnyOf(GstCaps*) const;
+     void leaveHolePunchUnlessSinkTakesOutput(GstElement* decoder);
+-    void leaveHolePunch(GstElement* decoder);
++    void activateHolePunchSinkBeforeDecoders();
++    void leaveHolePunch(GstElement* cause, GstCaps* refusedCaps = nullptr);
+     void pushNextHolePunchBuffer(IsInitialBuffer = IsInitialBuffer::No);
+     void watchHolePunchVideoSize();
+     bool holePunchPlacesVideoByObjectFit() const;
+@@ -451,6 +452,7 @@ protected:
+     GRefPtr<GstElement> m_holePunchVideoSinkBin;
+     RefPtr<PadProbeHandle<MediaPlayerPrivateGStreamer>> m_holePunchVideoSinkBinCapsProbe;
+     std::atomic<bool> m_hasLeftHolePunch { false };
++    bool m_hasActivatedHolePunchSink { false };
+     bool m_isCreatingSoftwareDecodedVideoSink { false };
+     GRefPtr<GstElement> m_pipeline;
+     IntSize m_size;
+--- a/Source/WebCore/platform/gstreamer/GStreamerHolePunchQuirkKodi.h
++++ b/Source/WebCore/platform/gstreamer/GStreamerHolePunchQuirkKodi.h
+@@ -44,6 +44,9 @@ public:
+     // Kodi shows the video in the rectangle it is given, so that rectangle carries the page's object-fit.
+     bool placesVideoByObjectFit() const final { return true; }
+ 
++    // kodivideosink asks Kodi for the formats of its plane when it goes to READY.
++    bool learnsFormatsAtReady() const final { return true; }
++
+     // Kodi's planes and the GL sink take the decoders' formats as they are; playsink's converters would only
+     // pass the frames through, and their QoS drops late frames before the sink counts them.
+     unsigned getAdditionalPlaybinFlags() const final { return getGstPlayFlag("text") | getGstPlayFlag("native-video"); }
+--- a/Source/WebCore/platform/gstreamer/GStreamerQuirks.cpp
++++ b/Source/WebCore/platform/gstreamer/GStreamerQuirks.cpp
+@@ -243,6 +243,11 @@ bool GStreamerQuirksManager::holePunchPl
+     return m_holePunchQuirk && m_holePunchQuirk->placesVideoByObjectFit();
+ }
+ 
++bool GStreamerQuirksManager::holePunchSinkLearnsFormatsAtReady() const
++{
++    return m_holePunchQuirk && m_holePunchQuirk->learnsFormatsAtReady();
++}
++
+ void GStreamerQuirksManager::configureElement(GstElement* element, OptionSet<ElementRuntimeCharacteristics>&& characteristics)
+ {
+     if (m_quirks.isEmpty())
+--- a/Source/WebCore/platform/gstreamer/GStreamerQuirks.h
++++ b/Source/WebCore/platform/gstreamer/GStreamerQuirks.h
+@@ -115,6 +115,7 @@ public:
+     virtual bool requiresClockSynchronization() const { return true; }
+     virtual bool leavesSoftwareDecodedVideoToGL() const { return false; }
+     virtual bool placesVideoByObjectFit() const { return false; }
++    virtual bool learnsFormatsAtReady() const { return false; }
+     virtual unsigned getAdditionalPlaybinFlags() const { return 0; }
+ };
+ 
+@@ -150,6 +151,7 @@ public:
+     bool sinksRequireClockSynchronization() const;
+     bool holePunchLeavesSoftwareDecodedVideoToGL() const;
+     bool holePunchPlacesVideoByObjectFit() const;
++    bool holePunchSinkLearnsFormatsAtReady() const;
+ 
+     void setHolePunchEnabledForTesting(bool);
+ 

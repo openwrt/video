@@ -1,8 +1,8 @@
-From 96bbf10a97924af1779bec03fabf785bca9113b8 Mon Sep 17 00:00:00 2001
+From 1c195ea6a2f992fdcbc2d0fc40aa0abee678ee27 Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Mon, 7 Dec 2026 02:05:52 +0000
 Subject: [PATCH] [WPE] A field focused right after the view gets the focus
- does not enable the input method Need the bug URL (OOPS!).
+ does not enable the input method
 
 Reviewed by NOBODY (OOPS!).
 
